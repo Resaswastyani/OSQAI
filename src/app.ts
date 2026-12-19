@@ -3,6 +3,7 @@ import { serveStatic } from "@hono/node-server/serve-static";
 import { Hono } from "hono";
 import { z } from "zod";
 import { handleIncomingWa } from "./agents/inbound-wa.ts";
+import { isJobName, runJob } from "./analysis/jobs.ts";
 import { parseWaWebhook, verifyWaSignature } from "./channels/whatsapp.ts";
 import { ApprovalError } from "./core/approvals.ts";
 import { safeEqual } from "./core/secrets.ts";
@@ -57,9 +58,23 @@ export function createApp(deps: Deps, opts: { webDist?: string } = {}) {
     }
     // Balas 200 secepatnya (Meta mengirim ulang kalau lambat); proses di belakang.
     for (const m of parseWaWebhook(payload)) {
-      handleIncomingWa(deps, m).catch((e) => log.error(`Pesan WA ${m.waId} gagal: ${errorMessage(e)}`));
+      const job = handleIncomingWa(deps, m).catch((e) => log.error(`Pesan WA ${m.waId} gagal: ${errorMessage(e)}`));
+      deps.background?.(job);
     }
     return c.text("ok");
+  });
+
+  // ---------- Jadwal dari Vercel Cron (GET + Authorization: Bearer CRON_SECRET) ----------
+
+  app.get("/api/cron/:name", async (c) => {
+    if (!config.CRON_SECRET || !safeEqual(c.req.header("authorization") ?? "", `Bearer ${config.CRON_SECRET}`)) {
+      return c.json({ error: "forbidden" }, 401);
+    }
+    const name = c.req.param("name");
+    if (!isJobName(name)) return c.json({ error: "Jadwal tidak dikenal" }, 404);
+    const result = await runJob(deps, name);
+    log.info(`[cron] ${name}: ${result}`);
+    return c.json({ name, result });
   });
 
   // ---------- API ----------

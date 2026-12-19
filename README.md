@@ -63,7 +63,7 @@ npm run build
 npm run demo
 ```
 
-Demo memakai database lokal di folder `.data/demo` (PGlite) yang berisi produk, pelanggan, pesanan, dan chat contoh. Demo tidak menyentuh `DATABASE_URL`. Akun demo ada di `src/scripts/seed-demo.ts`. Jadwal otomatis dimatikan di demo supaya tidak memakai saldo AI; untuk menyalakannya, set `DEMO_JOBS=true`.
+Demo memakai database lokal di folder `.data/demo` (PGlite) yang berisi produk, pelanggan, pesanan, dan chat contoh. Demo tidak menyentuh `DATABASE_URL`. Isi dulu `DEMO_PASSWORD` di `.env`; semua akun demo memakai password itu. Email akun demo ada di `src/scripts/seed-demo.ts`. Jadwal otomatis dimatikan di demo supaya tidak memakai saldo AI; untuk menyalakannya, set `DEMO_JOBS=true`.
 
 ### Tes
 
@@ -100,8 +100,39 @@ Setiap jadwal bisa dijalankan manual dari menu Otomasi.
 
 ## Deploy
 
+### Vercel
+
+Repo ini sudah berisi `vercel.json` dan `scripts/vercel-build.mjs`. Build menghasilkan `.vercel/output`:
+- tampilan web sebagai file statis;
+- satu fungsi Node untuk `/api`, `/webhook/whatsapp`, dan `/health`;
+- jadwal Vercel Cron.
+
+1. Import repo di Vercel. Framework, build command, dan output dibaca dari `vercel.json`, jadi tidak perlu diubah di dashboard.
+2. Di Settings > Environment Variables, isi:
+   - `DATABASE_URL`: URL Neon (postgresql://...).
+   - `OPENROUTER_API_KEY`
+   - `NODE_ENV=production`
+   - `APP_URL`: alamat situs, misalnya `https://qdai.vercel.app`.
+   - `CRON_SECRET`: teks acak panjang, minimal 16 karakter.
+   - Bila dipakai: `WA_*`, `SMTP_*`, `EMAIL_FROM`.
+3. Jalankan migrasi sekali dari komputer sendiri: `npm run db:migrate` dengan `DATABASE_URL` yang sama.
+4. Deploy. Buka situsnya, lalu buat akun owner di layar pertama.
+
+Di Vercel, jadwal berjalan lewat Vercel Cron, bukan di dalam server. Waktu cron memakai UTC (WIB = UTC+7). Paket Hobby hanya mengizinkan sekali sehari per jadwal:
+
+| Jadwal Vercel (UTC) | WIB | Tugas |
+| --- | --- | --- |
+| `0 0 * * *` | 07.00 setiap hari | Laporan pagi |
+| `0 1 * * 1-6` | 08.00 Senin–Sabtu | Cek stok minimum |
+| `0 2 * * 1-5` | 09.00 Senin–Jumat | Pengingat tagihan |
+| `0 13 * * *` | 20.00 setiap hari | Analisis chat |
+
+Cek stok per jam (seperti di server biasa) butuh paket Pro: ubah jadwalnya di `scripts/vercel-build.mjs`. Semua jadwal tetap bisa dijalankan manual dari menu Otomasi.
+
+### Server Node biasa (VPS, Railway, Render, Fly.io)
+
 - Set `NODE_ENV=production`. Dengan mode ini, QDAI menolak database lokal dan memakai cookie secure, jadi wajib HTTPS.
-- Jalankan `npm run db:migrate`, `npm run build`, lalu `npm start` di server Node (VPS, Railway, Render, Fly.io).
+- Jalankan `npm run db:migrate`, `npm run build`, lalu `npm start`.
 - Jalankan satu instance saja supaya jadwal otomatis tidak berjalan dua kali.
 
 ## Struktur

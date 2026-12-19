@@ -16,7 +16,7 @@ process.env.JOBS_ENABLED = process.env.DEMO_JOBS ?? "false"; // jadwal otomatis 
 {
   const db = await createDb(url);
   await migrate(db);
-  if (await db.tx((q) => seedDemo(q))) console.log("Data demo dibuat. Akun demo: lihat src/scripts/seed-demo.ts");
+  if (await db.tx((q) => seedDemo(q))) console.log("Data demo dibuat. Password akun demo = DEMO_PASSWORD di .env");
   await db.close();
 }
 

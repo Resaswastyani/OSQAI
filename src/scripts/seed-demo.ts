@@ -6,8 +6,12 @@ import { createDb, type Queryable } from "../db/db.ts";
 import { migrate } from "../db/schema.ts";
 import { createUser, countUsers } from "../data/users.ts";
 
-/** Password semua akun demo. Hanya untuk database demo lokal. */
-export const DEMO_PASSWORD = "qdai-demo-2026";
+/** Password semua akun demo diambil dari DEMO_PASSWORD di .env (tidak disimpan di kode). */
+export function demoPassword(): string {
+  const p = process.env.DEMO_PASSWORD?.trim();
+  if (!p || p.length < 8) throw new Error("Isi DEMO_PASSWORD (minimal 8 karakter) di .env sebelum membuat data demo.");
+  return p;
+}
 
 export const DEMO_USERS: { name: string; email: string; role: Role; phone: string }[] = [
   { name: "Budi Santoso", email: "owner@demo.qdai", role: "owner", phone: "628000000001" },
@@ -22,10 +26,11 @@ export const DEMO_USERS: { name: string; email: string; role: Role; phone: strin
   { name: "Tono Wijaya", email: "hr@demo.qdai", role: "hr", phone: "628000000010" },
 ];
 
-export async function seedDemo(q: Queryable) {
+export async function seedDemo(q: Queryable, password?: string) {
   if ((await countUsers(q)) > 0) return false;
+  password ??= demoPassword();
   const ids: Record<string, string> = {};
-  for (const u of DEMO_USERS) ids[u.role] = (await createUser(q, { ...u, password: DEMO_PASSWORD })).id;
+  for (const u of DEMO_USERS) ids[u.role] = (await createUser(q, { ...u, password })).id;
 
   await q.exec(`
 insert into suppliers (id, name, phone, email) values

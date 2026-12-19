@@ -25,6 +25,8 @@ const Env = z.object({
   OPENROUTER_API_KEY: z.string().default(""),
   OPENROUTER_BASE_URL: z.string().default("https://openrouter.ai/api/v1"),
   APP_URL: z.string().default(""),
+  /** Rahasia untuk Vercel Cron (header Authorization: Bearer ...). */
+  CRON_SECRET: z.string().default(""),
   APP_NAME: z.string().default("QDAI"),
   MODELS_INTERNAL: csv(DEFAULT_CHAIN),
   MODELS_CUSTOMER: csv(DEFAULT_CHAIN),

@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { dailyReport } from "../src/analysis/reports.ts";
 import { createApp } from "../src/app.ts";
 import { latestReport } from "../src/data/system.ts";
-import { failingLlm, makeDeps } from "./helpers.ts";
+import { failingLlm, makeDeps, TEST_DEMO_PASSWORD } from "./helpers.ts";
 
 const J = { "content-type": "application/json", "x-requested-with": "qdai" };
 
@@ -60,7 +60,7 @@ test("dashboard dan kantor bisa dibuka; pesanan baru membuat invoice", async () 
     const login = await app.request("/api/auth/login", {
       method: "POST",
       headers: J,
-      body: JSON.stringify({ email: "sales@demo.qdai", password: "qdai-demo-2026" }),
+      body: JSON.stringify({ email: "sales@demo.qdai", password: TEST_DEMO_PASSWORD }),
     });
     const cookie = cookieOf(login);
     const order = await app.request("/api/orders", {

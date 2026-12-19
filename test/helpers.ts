@@ -8,6 +8,9 @@ import type { Deps, Logger } from "../src/deps.ts";
 import type { ChatRequest, ChatResult, LlmClient } from "../src/llm/types.ts";
 import { seedDemo } from "../src/scripts/seed-demo.ts";
 
+/** Password akun demo khusus tes (database di memori, hilang setelah tes). */
+export const TEST_DEMO_PASSWORD = "uji-demo-lokal";
+
 export const silent: Logger = { info() {}, warn() {}, error() {} };
 
 /** LLM palsu: setiap panggilan mengambil langkah berikutnya dari skrip. */
@@ -42,7 +45,7 @@ export const failingLlm: LlmClient = {
 export async function makeDeps(llm: LlmClient, opts: { seed?: boolean } = {}) {
   const db = await createDb("pglite:memory");
   await migrate(db);
-  if (opts.seed !== false) await db.tx((q) => seedDemo(q));
+  if (opts.seed !== false) await db.tx((q) => seedDemo(q, TEST_DEMO_PASSWORD));
   const config = loadConfig({ COMPANY_NAME: "PT Uji", OPENROUTER_API_KEY: "test", DATABASE_URL: "pglite:memory" });
   const sentEmails: { to: string; subject: string; text: string }[] = [];
   const transport: EmailTransport = {

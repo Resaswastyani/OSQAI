@@ -21,6 +21,8 @@ export interface Deps {
   stt: SttProvider;
   log: Logger;
   now: () => number;
+  /** Menjalankan pekerjaan setelah respons terkirim (di Vercel memakai waitUntil). */
+  background?: (p: Promise<unknown>) => void;
 }
 
 export const consoleLogger: Logger = {
