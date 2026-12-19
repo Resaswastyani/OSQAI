@@ -9,6 +9,9 @@ const csv = (fallback: string) =>
     .optional()
     .transform((s) => (s?.trim() ? s : fallback).split(",").map((x) => x.trim()).filter(Boolean));
 
+/** Buang spasi dan tanda kutip pembungkus yang sering ikut tertempel di dashboard hosting. */
+const unquote = (v?: string) => (v ?? "").trim().replace(/^(['"])(.*)\1$/, "$2").trim();
+
 const Env = z.object({
   PORT: z.coerce.number().int().default(3000),
   NODE_ENV: z.string().default("development"),
@@ -16,7 +19,8 @@ const Env = z.object({
   DATABASE_URL: z
     .string()
     .optional()
-    .transform((v) => v?.trim() || "pglite:./.data/qdai"),
+    // Ambil alamat postgresql://... walau tertempel bersama perintah, misalnya psql 'postgresql://...' dari Neon.
+    .transform((v) => unquote(v).match(/postgres(?:ql)?:\/\/[^\s'"]+/)?.[0] ?? (unquote(v) || "pglite:./.data/qdai")),
 
   COMPANY_NAME: z.string().default("Perusahaan Anda"),
   COMPANY_INFO: z.string().default(""),
@@ -67,8 +71,16 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   }
   const c = parsed.data;
   if (c.NODE_ENV === "production") {
-    if (c.DATABASE_URL.startsWith("pglite:")) throw new Error("Production wajib memakai PostgreSQL sungguhan (DATABASE_URL=postgresql://...)");
-    if (!c.OPENROUTER_API_KEY) throw new Error("Production wajib mengisi OPENROUTER_API_KEY");
+    // Di Vercel, VERCEL_ENV = production / preview: membantu melihat env diisi untuk lingkungan yang mana.
+    const where = env.VERCEL_ENV ? ` (Vercel, lingkungan ${env.VERCEL_ENV})` : "";
+    if (!/^postgres(ql)?:\/\//.test(c.DATABASE_URL)) {
+      throw new Error(
+        unquote(env.DATABASE_URL)
+          ? `DATABASE_URL terbaca${where}, tapi isinya bukan alamat postgresql://...`
+          : `DATABASE_URL belum terbaca oleh server${where}. Isi di Environment Variables untuk lingkungan ini, lalu Redeploy.`,
+      );
+    }
+    if (!c.OPENROUTER_API_KEY) throw new Error(`OPENROUTER_API_KEY belum terbaca oleh server${where}. Isi lalu Redeploy.`);
     if (c.WA_ACCESS_TOKEN && !c.WA_APP_SECRET) throw new Error("WA_APP_SECRET wajib diisi kalau WhatsApp aktif");
   }
   return c;
