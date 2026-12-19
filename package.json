@@ -1,0 +1,45 @@
+{
+  "name": "qdai",
+  "version": "0.1.0",
+  "private": true,
+  "description": "QDAI: sistem operasional perusahaan dengan Queen AI (agen per divisi, WhatsApp pelanggan, email otomatis, analisis terjadwal, perintah suara). AI lewat OpenRouter dengan model cadangan.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "dev": "node --watch --env-file-if-exists=.env src/main.ts",
+    "dev:web": "vite",
+    "build": "vite build",
+    "start": "node --env-file-if-exists=.env src/main.ts",
+    "db:migrate": "node --env-file-if-exists=.env src/scripts/migrate.ts",
+    "demo:seed": "node src/scripts/seed-demo.ts",
+    "demo": "node --env-file-if-exists=.env src/scripts/demo.ts",
+    "test": "node --test \"test/**/*.test.ts\"",
+    "typecheck": "tsc && tsc -p web"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "^0.6.3",
+    "@fontsource-variable/plus-jakarta-sans": "^5.3.1",
+    "@hono/node-server": "^2.1.13",
+    "croner": "^11.2.0",
+    "hono": "^5.0.3",
+    "lucide-react": "^1.94.0",
+    "nodemailer": "^10.6.8",
+    "pg": "^8.23.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router": "^8.5.5",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/nodemailer": "^8.0.2",
+    "@types/pg": "^8.23.1",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.4"
+  }
+}

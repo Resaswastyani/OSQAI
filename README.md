@@ -1,0 +1,126 @@
+# QDAI
+
+Sistem operasional perusahaan dengan **Queen AI** sebagai karyawan digital. Owner dan tim memberi perintah lewat teks atau suara. Queen AI membaca data, mengerjakan tugas, membalas pelanggan di WhatsApp, mengirim email, dan membuat analisis terjadwal. Tindakan yang berisiko selalu menunggu persetujuan manusia.
+
+## Isi sistem
+
+| Bagian | Fungsi |
+| --- | --- |
+| **Beranda** | Omzet, piutang, chat WhatsApp, stok menipis, grafik omzet harian, daftar hal yang perlu tindakan |
+| **Queen AI** | Chat perintah (teks atau suara bahasa Indonesia), jawaban bisa dibacakan, konfirmasi langsung di chat |
+| **Kantor** | Animasi kantor layar penuh: karyawan dan agen Queen AI bergerak sesuai aktivitas nyata di sistem |
+| **Persetujuan** | Antrean tindakan yang menunggu konfirmasi atau PIN owner |
+| **Stok, Pembelian, Produksi** | Produk dan supplier, PO (kirim ke supplier, terima barang), perintah kerja PPIC |
+| **Penjualan, Pelanggan, Tagihan** | Pesanan, CRM (catatan, tugas tindak lanjut), invoice dan pengingat |
+| **WhatsApp** | Inbox pelanggan, Queen AI membalas otomatis, admin bisa ambil alih kapan saja |
+| **Otomasi & Log** | Jadwal analisis, antrean email, log audit semua tindakan |
+| **Pengguna** | Akun karyawan per peran, reset password |
+
+### Peran
+
+Owner, Manager, Purchasing, PPIC, Inventory, Sales & CRM, Marketing, Digital Marketing, Finance, HR & Admin. Tiap peran hanya melihat menu yang relevan (lihat `shared/access.ts`). Divisi tanpa karyawan manusia diisi agen "Queen · <Peran>".
+
+### Tingkat persetujuan
+
+| Level | Contoh | Aturan |
+| --- | --- | --- |
+| 0 | Melihat stok, ringkasan penjualan | Langsung |
+| 1 | Catat pesanan, buat draft PO, tugas CRM | Langsung, tercatat di log |
+| 2 | Kirim PO ke supplier, pengingat tagihan, WhatsApp ke pelanggan, email | Peminta menekan **Ya, jalankan** |
+| 3 | Ajukan pembayaran ke supplier | Owner dengan PIN 6 digit |
+
+## AI lewat OpenRouter, otomatis pindah model
+
+Setiap permintaan membawa daftar model cadangan (`MODELS_*` di `.env`). Kalau model pertama kena limit (429), gangguan (5xx), atau timeout, OpenRouter dan QDAI otomatis berpindah ke model berikutnya. Kalau saldo hanya cukup untuk jawaban yang lebih pendek, QDAI mengulang permintaan dengan batas token yang terjangkau.
+
+Dua hal yang tidak bisa ditolong model cadangan:
+
+- API key salah (401)
+- saldo OpenRouter habis (402)
+
+Untuk keduanya, sistem menampilkan pesan yang jelas.
+
+## Menjalankan
+
+Butuh Node.js 24 atau lebih baru.
+
+```bash
+npm install
+cp .env.example .env        # isi DATABASE_URL dan OPENROUTER_API_KEY
+npm run db:migrate          # membuat tabel di database
+npm run build               # membangun tampilan web
+npm start                   # http://localhost:3000
+```
+
+Saat dibuka pertama kali, QDAI menampilkan layar **setup** untuk membuat akun owner. Setelah itu owner menambah karyawan di menu **Pengguna**.
+
+Untuk pengembangan, jalankan `npm run dev` (server) dan `npm run dev:web` (tampilan, http://localhost:5173) di dua terminal.
+
+### Coba dengan data contoh
+
+```bash
+npm run build
+npm run demo
+```
+
+Demo memakai database lokal di folder `.data/demo` (PGlite) yang berisi produk, pelanggan, pesanan, dan chat contoh. Demo tidak menyentuh `DATABASE_URL`. Akun demo ada di `src/scripts/seed-demo.ts`. Jadwal otomatis dimatikan di demo supaya tidak memakai saldo AI; untuk menyalakannya, set `DEMO_JOBS=true`.
+
+### Tes
+
+```bash
+npm test          # 19 tes: fallback model, webhook WhatsApp, agen, persetujuan, HTTP
+npm run typecheck
+```
+
+## WhatsApp Cloud API
+
+1. Buat aplikasi di Meta for Developers, tambahkan produk WhatsApp.
+2. Isi `WA_PHONE_NUMBER_ID`, `WA_ACCESS_TOKEN`, `WA_APP_SECRET`, dan `WA_VERIFY_TOKEN` (bebas, buat sendiri).
+3. Atur webhook ke `https://domain-anda/webhook/whatsapp` dengan verify token yang sama, lalu langganan field `messages`.
+4. Untuk pesan di luar jendela 24 jam, buat template yang disetujui Meta dan isi `WA_TEMPLATE_NOTIF`.
+
+Selama WhatsApp belum tersambung, pesan keluar hanya ditulis ke log. Uji alurnya lewat **WhatsApp > Simulasi pelanggan**.
+
+Queen AI hanya bisa melihat data milik pelanggan yang sedang chat. Pelanggan baru dicatat sebagai prospek. Admin bisa mengambil alih chat, dan Queen AI berhenti membalas sampai chat dikembalikan.
+
+## Email
+
+Isi `SMTP_*` dan `EMAIL_FROM`. Template di `AUTO_EMAIL_TEMPLATES` (pengingat tagihan, laporan harian, konfirmasi pesanan) terkirim otomatis. Email lain menunggu konfirmasi di menu Otomasi.
+
+## Jadwal otomatis (WIB)
+
+| Jadwal | Tugas |
+| --- | --- |
+| 07.00 setiap hari | Laporan pagi ke owner & manager |
+| 08.00–17.00 Senin–Sabtu | Cek stok minimum, kabari purchasing & gudang |
+| 09.00 Senin–Jumat | Pengingat tagihan H-3, jatuh tempo, lewat jatuh tempo |
+| 20.00 setiap hari | Analisis chat WhatsApp, prospek panas ke sales |
+
+Setiap jadwal bisa dijalankan manual dari menu Otomasi.
+
+## Deploy
+
+- Set `NODE_ENV=production`. Dengan mode ini, QDAI menolak database lokal dan memakai cookie secure, jadi wajib HTTPS.
+- Jalankan `npm run db:migrate`, `npm run build`, lalu `npm start` di server Node (VPS, Railway, Render, Fly.io).
+- Jalankan satu instance saja supaya jadwal otomatis tidak berjalan dua kali.
+
+## Struktur
+
+```
+shared/            peran dan hak akses (dipakai server dan web)
+src/
+  agents/          Queen AI untuk staf dan untuk pelanggan WhatsApp
+  analysis/        laporan, metrik, jadwal otomatis
+  channels/        WhatsApp, email, template
+  core/            loop agen, kebijakan persetujuan, notifikasi
+  data/            akses database per domain
+  db/              koneksi (PostgreSQL / PGlite) dan migrasi
+  http/            login, sesi, API
+  llm/             klien OpenRouter dengan fallback
+  tools/           alat yang boleh dipakai Queen AI
+web/src/
+  pages/           halaman aplikasi
+  office/          animasi kantor
+  components/      komponen UI dan logo
+test/              tes otomatis
+```
