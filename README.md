@@ -111,10 +111,12 @@ Repo ini sudah berisi `vercel.json` dan `scripts/vercel-build.mjs`. Build mengha
 2. Di Settings > Environment Variables, isi:
    - `DATABASE_URL`: URL Neon (postgresql://...).
    - `OPENROUTER_API_KEY`
-   - `NODE_ENV=production`
-   - `APP_URL`: alamat situs, misalnya `https://qdai.vercel.app`.
    - `CRON_SECRET`: teks acak panjang, minimal 16 karakter.
-   - Bila dipakai: `WA_*`, `SMTP_*`, `EMAIL_FROM`.
+   - Opsional: `APP_URL` (alamat situs, misalnya `https://qdai.vercel.app`), `COMPANY_NAME`, `WA_*`, `SMTP_*`, `EMAIL_FROM`.
+
+   Jangan isi `NODE_ENV` di Vercel. Fungsi server sudah otomatis berjalan sebagai production. Kalau `NODE_ENV=production` diisi, Vercel tidak memasang devDependencies (termasuk Vite), sehingga build gagal.
+
+   Cara cepat: tempel seluruh isi file `.env` ke kolom Key di halaman Environment Variables. Vercel akan memecahnya menjadi baris-baris variabel.
 3. Jalankan migrasi sekali dari komputer sendiri: `npm run db:migrate` dengan `DATABASE_URL` yang sama.
 4. Deploy. Buka situsnya, lalu buat akun owner di layar pertama.
 
