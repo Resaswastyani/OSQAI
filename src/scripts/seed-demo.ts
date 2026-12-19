@@ -31,7 +31,12 @@ export async function seedDemo(q: Queryable, password?: string) {
   password ??= demoPassword();
   const ids: Record<string, string> = {};
   for (const u of DEMO_USERS) ids[u.role] = (await createUser(q, { ...u, password })).id;
+  await seedDemoData(q, { sales: ids.sales!, ppic: ids.ppic! });
+  return true;
+}
 
+/** Data usaha contoh (pemasok, produk, pelanggan, pesanan, tagihan, chat). `by` = id pengguna sales dan ppic. */
+export async function seedDemoData(q: Queryable, by: { sales: string; ppic: string }) {
   await q.exec(`
 insert into suppliers (id, name, phone, email) values
   ('SUP-DEMO-01', 'CV Tekstil Makmur', '628000000101', 'order@tekstilmakmur.example'),
@@ -87,9 +92,8 @@ insert into tasks (id, type, customer_id, note, role) values
   ('TSK-DEMO-01', 'permintaan_penawaran', 'CUS-DEMO-03', 'Kaos polo navy L 5 kodi, minta harga grosir', 'sales'),
   ('TSK-DEMO-02', 'eskalasi', 'CUS-DEMO-02', 'Komplain 2 roll kain cacat', 'sales');
 `);
-  await q.query("update orders set created_by = $1", [ids.sales]);
-  await q.query("update work_orders set created_by = $1", [ids.ppic]);
-  return true;
+  await q.query("update orders set created_by = $1 where id like 'SO-DEMO-%'", [by.sales]);
+  await q.query("update work_orders set created_by = $1 where id like 'WO-DEMO-%'", [by.ppic]);
 }
 
 if (import.meta.main) {
