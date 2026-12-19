@@ -101,6 +101,6 @@ if (import.meta.main) {
   const db = await createDb(url);
   await migrate(db);
   const done = await db.tx((q) => seedDemo(q));
-  console.log(done ? `Data demo dibuat di ${url}. Password semua akun demo ada di src/scripts/seed-demo.ts.` : "Database sudah berisi pengguna; data demo dilewati.");
+  console.log(done ? `Data demo dibuat di ${url}. Password semua akun demo = DEMO_PASSWORD di .env.` : "Database sudah berisi pengguna; data demo dilewati.");
   await db.close();
 }
