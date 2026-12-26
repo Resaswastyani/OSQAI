@@ -68,94 +68,6 @@ function geometry(buf: ArrayBuffer, name: string, face: Face) {
   return g;
 }
 
-/** Permukaan dari fungsi (u, v) -> titik. */
-function surface(nu: number, nv: number, f: (u: number, v: number) => [number, number, number], mat: THREE.Material) {
-  const pos: number[] = [];
-  const idx: number[] = [];
-  for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) pos.push(...f(i / nu, j / nv));
-  for (let j = 0; j < nv; j++)
-    for (let i = 0; i < nu; i++) {
-      const a = j * (nu + 1) + i;
-      const b = a + nu + 1;
-      idx.push(a, b, a + 1, a + 1, b, b + 1);
-    }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-  g.setIndex(idx);
-  g.computeVertexNormals();
-  const m = new THREE.Mesh(g, mat);
-  m.castShadow = m.receiveShadow = true;
-  return m;
-}
-
-/** Punggung lipatan kain: bulat di atas, tajam di lembah. */
-const ridge = (p: number) => 1 - Math.abs(Math.sin(p));
-const mix = (a: number, b: number, t: number) => a + (b - a) * t;
-const ease = (t: number) => t * t * (3 - 2 * t);
-
-/**
- * Pashmina viscose: lilitan leher yang pas, lalu ujung kain sesuai gaya.
- * sampir = disampirkan melintang dada ke satu bahu; panjang = satu sisi lebar jatuh sampai pinggang; rapi = dimasukkan ke kerah.
- */
-function pashmina(mat: THREE.Material, style: Gaya) {
-  const g = new THREE.Group();
-  const wrap = (r0: number, r1: number, y0: number, drop: number, tilt: number, folds: number) =>
-    surface(
-      88,
-      26,
-      (u, v) => {
-        const t = u * Math.PI * 2;
-        const front = Math.max(0, Math.cos(t - tilt));
-        const pleat = ridge(v * Math.PI * folds + 1.1 * Math.sin(t - tilt) + 0.4 * Math.sin(t * 2)) * Math.sin(Math.PI * v) * 0.0055;
-        const r = mix(r0, r1, v ** 1.4) + pleat;
-        return [Math.sin(t) * r, y0 + 0.03 * Math.abs(Math.sin(t)) * (1 - v) + 0.02 * Math.max(0, -Math.cos(t)) * (1 - v) - drop * v - 0.018 * front * v + 0.01 * Math.sin(t) * v, Math.cos(t) * r * (Math.cos(t) < 0 ? 0.9 - 0.32 * Math.cos(t) * (1 - v * 0.6) : 0.9) + 0.008 + 0.012 * front];
-      },
-      mat,
-    );
-  g.add(wrap(0.074, 0.09, -0.088, 0.115, 0.3, 3));
-  g.add(wrap(0.079, 0.086, -0.1, 0.062, -0.5, 2));
-
-  if (style === "sampir") {
-    // dari satu sisi leher melebar menutup dada dan bahu seberang, tepinya turun miring
-    g.add(
-      surface(
-        72,
-        28,
-        (u, v) => {
-          const t = mix(-1.35, 2.25, u);
-          const len = mix(0.035, 0.215, ease(Math.min(1, u * 1.35)));
-          const s = v * len;
-          const fan = (ridge(v * Math.PI * 2.6 - u * 3.2) - 0.45) * 0.02 * Math.sin(Math.PI * Math.min(1, v * 1.1)) * (0.4 + u * 0.6);
-          const out = 1 - Math.exp(-s / 0.085); // keluar dari leher lalu jatuh mengikuti bahu
-          const rx = mix(0.082, 0.248, out) + fan;
-          const rz = mix(0.082, 0.15, out) + fan;
-          const y = -0.128 - 0.1 * out - Math.max(0, s - 0.06) * 0.8 + fan * 0.5;
-          return [Math.sin(t) * rx, y, Math.cos(t) * rz + 0.01];
-        },
-        mat,
-      ),
-    );
-  } else if (style === "panjang") {
-    const panel = (dir: number, back: boolean, len: number) =>
-      surface(
-        44,
-        40,
-        (u, v) => {
-          const w = mix(0.1, 0.2, Math.min(1, v * 1.5));
-          const cx = mix(0.025 * dir, 0.085 * dir, v ** 0.7);
-          const x = cx + (u - 0.5) * w;
-          const soft = (ridge(u * Math.PI * 2.5 + 0.6 - v * 0.8) - 0.4) * mix(0.011, 0.006, v);
-          const chest = Math.sqrt(Math.max(0.05, 1 - (x / 0.25) ** 2)) * 0.142;
-          const z = mix(0.088, chest, ease(Math.min(1, v * 4))) + soft + 0.01 * v;
-          return [x, -0.14 - len * v - 0.05 * (u - 0.5) * dir * v, back ? -z : z];
-        },
-        mat,
-      );
-    g.add(panel(1, false, 0.45), panel(-1, true, 0.4));
-  }
-  return g;
-}
-
 function glasses(eye: number[]) {
   const g = new THREE.Group();
   const frame = new THREE.MeshStandardMaterial({ color: "#1B1A1C", roughness: 0.35, metalness: 0.3 });
@@ -209,12 +121,8 @@ export async function buildHead(id: string): Promise<THREE.Group> {
   add(`alis${face.alis}`, new THREE.MeshStandardMaterial({ map: texture(`alis_${face.alis}.png`), color: brow, roughness: 0.9, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }), false);
   if (face.p.bulu) add("bulu", new THREE.MeshStandardMaterial({ map: texture("bulu.png"), color: "#0E0C0C", roughness: 0.9, transparent: true, depthWrite: false, side: THREE.DoubleSide }), false);
   if (face.rambut === "hijab") {
-    // viscose: matte dan lembut, kilaunya hampir tidak ada
-    const soft = new THREE.Color(face.warna).lerp(new THREE.Color("#FFFFFF"), 0.25);
-    const cloth = new THREE.MeshPhysicalMaterial({ color: face.warna, roughness: 0.95, sheen: 0.3, sheenRoughness: 0.7, sheenColor: soft, side: THREE.DoubleSide });
-    add("hijab", cloth);
+    // kerudungnya sendiri dipasang di badan (three/kain.ts), karena jatuh sampai ke bahu
     add("ciput", new THREE.MeshStandardMaterial({ color: face.gaya === "rapi" ? "#17130F" : new THREE.Color(face.warna).multiplyScalar(0.55), roughness: 0.95 }), false);
-    g.add(pashmina(cloth, face.gaya ?? "rapi"));
   } else {
     add(face.rambut, new THREE.MeshStandardMaterial({ map: texture(`rambut_${face.rambut}.png`), color: tint(face.warna, "#787878"), roughness: 0.5, alphaTest: 0.45, side: THREE.DoubleSide }));
   }

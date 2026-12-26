@@ -27,8 +27,11 @@ const ERRORS: Record<string, string> = {
   network: "Pengenalan suara butuh koneksi internet.",
 };
 
-/** Dikte suara: teks sementara muncul saat bicara, teks final dikirim ke onFinal. */
-export function useDictation(onFinal: (text: string) => void) {
+/**
+ * Dikte suara: teks sementara muncul saat bicara, teks final langsung dikirim ke onFinal begitu orangnya diam.
+ * onKosong: mendengarkan berakhir tanpa kata; alasannya kode dari browser ("no-speech", "not-allowed", ...).
+ */
+export function useDictation(onFinal: (text: string) => void, onKosong?: (alasan: string) => void) {
   const supported = typeof window !== "undefined" && makeRecognizer() !== null;
   const [listening, setListening] = useState(false);
   const [interim, setInterim] = useState("");
@@ -37,18 +40,28 @@ export function useDictation(onFinal: (text: string) => void) {
   const finalText = useRef("");
   const cb = useRef(onFinal);
   cb.current = onFinal;
+  const kosong = useRef(onKosong);
+  kosong.current = onKosong;
 
   const stop = useCallback(() => rec.current?.stop(), []);
+  /** berhenti dan buang yang sudah terdengar */
+  const batal = useCallback(() => {
+    finalText.current = "";
+    rec.current?.abort();
+  }, []);
 
   const start = useCallback(() => {
     const r = makeRecognizer();
     if (!r) return;
-    rec.current?.abort();
+    const lama = rec.current;
+    rec.current = null; // tanda selesai dari sesi lama tidak boleh mengirim ulang ucapannya
+    lama?.abort();
     rec.current = r;
     finalText.current = "";
     r.lang = "id-ID";
     r.continuous = false;
     r.interimResults = true;
+    let alasan = "";
     r.onresult = (e) => {
       let live = "";
       for (let i = e.resultIndex; i < e.results.length; i++) {
@@ -59,33 +72,63 @@ export function useDictation(onFinal: (text: string) => void) {
       setInterim((finalText.current + live).trim());
     };
     r.onerror = (e) => {
-      if (e.error !== "aborted") setError(ERRORS[e.error] ?? `Suara gagal dikenali (${e.error}).`);
+      alasan = e.error;
+      // diam sebentar bukan kesalahan saat percakapan suara berjalan
+      if (e.error !== "aborted" && !(e.error === "no-speech" && kosong.current)) setError(ERRORS[e.error] ?? `Suara gagal dikenali (${e.error}).`);
     };
     r.onend = () => {
+      if (rec.current !== r) return; // sudah diganti sesi baru
       setListening(false);
       setInterim("");
       const t = finalText.current.trim();
+      finalText.current = "";
+      rec.current = null;
       if (t) cb.current(t);
+      else kosong.current?.(alasan);
     };
     setError(undefined);
     setListening(true);
-    r.start();
+    try {
+      r.start();
+    } catch {
+      setListening(false);
+      kosong.current?.("gagal");
+    }
   }, []);
 
-  useEffect(() => () => rec.current?.abort(), []);
+  useEffect(
+    () => () => {
+      const r = rec.current;
+      rec.current = null;
+      r?.abort();
+    },
+    [],
+  );
 
-  return { supported, listening, interim, error, start, stop, clearError: () => setError(undefined) };
+  return { supported, listening, interim, error, start, stop, batal, clearError: () => setError(undefined) };
 }
 
-/** Bacakan jawaban dengan suara Indonesia bila tersedia. */
-export function speak(text: string) {
-  if (!("speechSynthesis" in window)) return;
+/** Bacakan jawaban dengan suara Indonesia bila tersedia. onSelesai dipanggil sekali saat selesai dibaca. */
+export function speak(text: string, onSelesai?: () => void) {
+  if (!("speechSynthesis" in window)) return onSelesai?.();
   window.speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(text.replace(/[*_#`]/g, "").slice(0, 1200));
   u.lang = "id-ID";
   const voice = window.speechSynthesis.getVoices().find((v) => v.lang.toLowerCase().startsWith("id"));
   if (voice) u.voice = voice;
   u.rate = 1.03;
+  if (onSelesai) {
+    let sudah = false;
+    const beres = () => {
+      if (sudah) return;
+      sudah = true;
+      clearTimeout(jaga);
+      onSelesai();
+    };
+    // sebagian browser kadang tidak mengirim tanda selesai: jangan sampai percakapan berhenti
+    const jaga = setTimeout(beres, 5_000 + u.text.length * 110);
+    u.onend = u.onerror = beres;
+  }
   window.speechSynthesis.speak(u);
 }
 

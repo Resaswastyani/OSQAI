@@ -1,4 +1,4 @@
-/* Perintah di Kantor: bilah bicara, dialog Queen AI, dan kartu aksi. */
+/* Perintah di Kantor: bilah bicara, dan dialog Queen AI. */
 
 .perintah {
   position: absolute;
@@ -95,6 +95,11 @@
   background: #e2452f;
   color: #fff;
   animation: dengar 1.3s ease-out infinite;
+}
+
+.perintah.is-obrol .perintah-mic {
+  background: #e2452f;
+  color: #fff;
 }
 
 @keyframes dengar {
@@ -279,91 +284,6 @@
   text-decoration: underline;
 }
 
-/* ----- kartu aksi ----- */
-
-.aksi {
-  position: absolute;
-  z-index: 8;
-  top: calc(var(--atas) + 62px);
-  right: var(--kiri);
-  display: grid;
-  gap: 10px;
-  width: min(320px, calc(100% - 32px));
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  pointer-events: none;
-}
-
-.aksi li {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 11px 16px 11px 12px;
-  border-radius: 14px;
-  background: var(--krem);
-  color: var(--tinta);
-  box-shadow: 0 12px 32px #1b0e0480;
-  animation:
-    geser 0.6s cubic-bezier(0.2, 1.25, 0.4, 1) both,
-    pergi 0.45s 6.5s ease-in forwards;
-}
-
-.aksi-ikon {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  background: #2e8f5e;
-  color: #fff;
-}
-
-.aksi .menunggu .aksi-ikon {
-  background: var(--api);
-  color: var(--tinta);
-}
-
-.aksi .gagal .aksi-ikon {
-  background: #c8321f;
-}
-
-.aksi svg {
-  width: 19px;
-  height: 19px;
-}
-
-.aksi small {
-  display: block;
-  color: #6b5c4c;
-  font-size: 13px;
-}
-
-.aksi b {
-  font-size: 15px;
-  line-height: 1.3;
-}
-
-@keyframes geser {
-  from {
-    opacity: 0;
-    translate: 110% 0;
-  }
-}
-
-@keyframes pergi {
-  to {
-    opacity: 0;
-    translate: 60% 0;
-  }
-}
-
-/* kartu aksi menggeser panel aktivitas ke bawah supaya tidak bertumpuk */
-.office-wrap:has(.aksi li) .office-feed {
-  opacity: 0;
-}
-
 .office-wrap[data-screen="orang"] .cinema-text {
   bottom: 92px;
 }
@@ -381,8 +301,17 @@
     left: 14px;
   }
 
-  .aksi {
-    right: 16px;
+  /* tombol ganti orang ada di bawah: bilah perintah naik di atasnya */
+  .office-wrap[data-screen="orang"] .perintah {
+    bottom: 66px;
+  }
+
+  .office-wrap[data-screen="orang"] .cinema-text {
+    bottom: 132px;
+  }
+
+  .office-wrap[data-screen="orang"] .dialog {
+    bottom: 132px;
   }
 
   .office-wrap .office-feed {

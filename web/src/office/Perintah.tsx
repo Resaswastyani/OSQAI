@@ -1,7 +1,7 @@
-// Perintah ke Queen AI langsung dari Kantor: bicara atau ketik, jawaban muncul sebagai dialog,
-// dan setiap aksi yang dikerjakan muncul sebagai kartu di sisi layar.
-import { ArrowUp, Check, Clock3, Mic, Square, TriangleAlert, Volume2, VolumeX, X } from "lucide-react";
-import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
+// Perintah ke Queen AI langsung dari Kantor. Mikrofon cukup dinyalakan sekali: ucapan terkirim sendiri saat berhenti bicara,
+// jawabannya dibacakan sekaligus ditulis, lalu mikrofon mendengarkan lagi. Aksinya langsung diperagakan karyawan.
+import { ArrowUp, Mic, MicOff, Volume2, VolumeX, X } from "lucide-react";
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { Link } from "react-router";
 import { QueenAvatar } from "../components/Brand.tsx";
 import { post } from "../lib/api.ts";
@@ -13,17 +13,9 @@ import "./perintah.css";
 
 const MUTE = "qdai-kantor-bisu";
 
-export type Hasil = "selesai" | "menunggu" | "gagal";
 export interface PerintahHandle {
-  /** mulai atau berhenti mendengarkan */
+  /** menyalakan atau mematikan percakapan suara */
   bicara(): void;
-  /** kartu aksi di sisi layar */
-  aksi(id: string, label: string, hasil: Hasil): void;
-}
-interface Kartu {
-  id: string;
-  label: string;
-  hasil: Hasil;
 }
 interface Dialog {
   tanya: string;
@@ -35,7 +27,11 @@ interface Dialog {
   menungguOwner?: boolean;
 }
 
-const KET: Record<Hasil, string> = { selesai: "Selesai", menunggu: "Menunggu persetujuan", gagal: "Tidak dijalankan" };
+// hanya bila seluruh ucapan berupa persetujuan atau penolakan, supaya kalimat lain tidak dianggap "ya"
+const YA = /^(ya+|iya+|oke?|yes|betul|setuju|lanjut(kan)?|jalankan|kirim)([ ,]+(ya|iya|oke?|betul|setuju|lanjut(kan)?|jalankan|kirim|saja|aja|sekarang))*[.!]*$/i;
+const BATAL = /^(tidak|nggak|enggak|gak|batal(kan)?|jangan|no)([ ,]+(jadi|usah|dulu|saja|aja|batal(kan)?|jangan))*[.!]*$/i;
+/** berapa kali hening berturut-turut sebelum mikrofon dimatikan sendiri */
+const HENING = 6;
 
 /** Ringkasan konfirmasi sudah tampil sebagai tombol, dan tanda tebal tidak perlu tampil di dialog. */
 const rapikan = (s: string) =>
@@ -55,7 +51,7 @@ export function Perintah({
   aktif: boolean;
   /** orang yang sedang diikuti kamera: perintah ditujukan kepadanya */
   tujuan?: { nama: string; divisi: string };
-  onKirim: () => void;
+  onKirim: (teks: string) => void;
   onSelesai: () => void;
 }) {
   const me = useMe();
@@ -63,85 +59,141 @@ export function Perintah({
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [buka, setBuka] = useState(false);
   const [kerja, setKerja] = useState(false);
-  const [kartu, setKartu] = useState<Kartu[]>([]);
+  /** percakapan suara: mendengarkan, menjawab, lalu mendengarkan lagi */
+  const [obrol, setObrol] = useState(false);
+  const obrolRef = useRef(false);
+  const [membaca, setMembaca] = useState(false);
+  const hening = useRef(0);
   const [bisu, setBisu] = useState(() => localStorage.getItem(MUTE) === "1");
   const bisuRef = useRef(bisu);
   bisuRef.current = bisu;
-  const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
+  const giliran = useRef(0);
 
-  useEffect(() => {
-    const all = timers.current;
-    return () => {
-      for (const t of all) clearTimeout(t);
+  useEffect(
+    () => () => {
+      obrolRef.current = false;
       if (canSpeak()) window.speechSynthesis.cancel();
-    };
-  }, []);
+    },
+    [],
+  );
 
-  const aksi = useCallback((id: string, label: string, hasil: Hasil) => {
-    setKartu((k) => [...k.filter((x) => x.id !== id), { id, label, hasil }].slice(-4));
-    const t = setTimeout(() => {
-      timers.current.delete(t);
-      setKartu((k) => k.filter((x) => x.id !== id));
-    }, 7_000);
-    timers.current.add(t);
-  }, []);
+  /** Jawaban dibacakan, lalu mikrofon mendengarkan lagi bila percakapan suara menyala. */
+  function jawabSuara(isi: string) {
+    const g = ++giliran.current;
+    const lanjut = () => {
+      if (g !== giliran.current) return;
+      setMembaca(false);
+      dengar();
+    };
+    if (bisuRef.current || !canSpeak()) return lanjut();
+    setMembaca(true);
+    speak(isi, lanjut);
+  }
 
   async function kirim(raw: string) {
     const t = raw.trim();
     if (!t || kerja) return;
+    hening.current = 0;
     setText("");
+    const tunggu = buka ? dialog?.konfirmasi[0] : undefined;
+    if (tunggu && (YA.test(t) || BATAL.test(t))) return putuskan(tunggu, YA.test(t));
     setDialog({ tanya: t, konfirmasi: [] });
     setBuka(true);
     setKerja(true);
-    onKirim();
+    onKirim(t);
     try {
       const isi = tujuan ? `Untuk ${tujuan.nama} (divisi ${tujuan.divisi}): ${t}` : t;
       const out = await post<{ reply: string; pending: Approval[] }>("/assistant", { text: isi });
       const jawab = rapikan(out.reply) || "Siap.";
       const mine = out.pending.filter((a) => a.requestedBy === me.id);
-      setDialog({ tanya: t, jawab, konfirmasi: mine.filter((a) => a.kind === "confirm"), menungguOwner: mine.some((a) => a.kind === "approve") });
-      if (!bisuRef.current) speak(jawab);
+      const konfirmasi = mine.filter((a) => a.kind === "confirm");
+      setDialog({ tanya: t, jawab, konfirmasi, menungguOwner: mine.some((a) => a.kind === "approve") });
+      jawabSuara(konfirmasi.length ? `${jawab}. Saya jalankan? Jawab ya atau batal.` : jawab);
     } catch (e) {
-      setDialog({ tanya: t, jawab: (e as Error).message, error: true, konfirmasi: [] });
+      const pesan = (e as Error).message;
+      setDialog({ tanya: t, jawab: pesan, error: true, konfirmasi: [] });
+      jawabSuara(pesan);
     } finally {
       setKerja(false);
       onSelesai();
     }
   }
 
-  const dikte = useDictation((t) => void kirim(t));
+  function matikan() {
+    obrolRef.current = false;
+    setObrol(false);
+    giliran.current++;
+    setMembaca(false);
+    dikte.batal();
+  }
+  function dengar() {
+    if (obrolRef.current && document.visibilityState === "visible") dikte.start();
+    else if (obrolRef.current) matikan(); // tab ditinggalkan: jangan terus mendengarkan
+  }
+  const dikte = useDictation(
+    (t) => void kirim(t),
+    (alasan) => {
+      if (!obrolRef.current) return;
+      if (alasan === "no-speech" || alasan === "") {
+        if (++hening.current >= HENING) return matikan();
+        setTimeout(dengar, 250);
+      } else if (alasan !== "aborted") matikan();
+    },
+  );
   const bicara = () => {
-    if (!dikte.supported || kerja) return;
-    if (dikte.listening) return dikte.stop();
+    if (!dikte.supported) return;
+    if (obrol) {
+      if (canSpeak()) window.speechSynthesis.cancel();
+      return matikan();
+    }
     if (canSpeak()) window.speechSynthesis.cancel(); // supaya mikrofon tidak mendengar jawabannya sendiri
-    dikte.start();
+    giliran.current++;
+    setMembaca(false);
+    hening.current = 0;
+    obrolRef.current = true;
+    setObrol(true);
+    if (!kerja) dikte.start();
   };
-  useImperativeHandle(ref, () => ({ bicara, aksi }));
+  useImperativeHandle(ref, () => ({ bicara }));
+
+  // layar kantor ditinggalkan atau tab disembunyikan: mikrofon mati
+  useEffect(() => {
+    if (!aktif && obrolRef.current) matikan();
+    const on = () => document.visibilityState !== "visible" && obrolRef.current && matikan();
+    document.addEventListener("visibilitychange", on);
+    return () => document.removeEventListener("visibilitychange", on);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [aktif]);
 
   // dialog menutup sendiri setelah cukup waktu dibaca, kecuali masih menunggu jawaban
   useEffect(() => {
-    if (!buka || kerja || !dialog?.jawab || dialog.konfirmasi.length || dialog.menungguOwner) return;
+    if (!buka || kerja || membaca || !dialog?.jawab || dialog.konfirmasi.length || dialog.menungguOwner) return;
     const id = setTimeout(() => setBuka(false), 9_000 + dialog.jawab.length * 75);
     return () => clearTimeout(id);
-  }, [buka, kerja, dialog]);
+  }, [buka, kerja, membaca, dialog]);
 
   const tutup = () => {
     setBuka(false);
-    if (canSpeak()) window.speechSynthesis.cancel();
+    if (canSpeak()) window.speechSynthesis.cancel(); // tanda selesai dari browser melanjutkan percakapan
   };
 
   async function putuskan(a: Approval, ya: boolean) {
+    dikte.batal();
     setKerja(true);
-    onKirim();
+    onKirim(a.summary);
+    let kata = "";
     try {
       const r = await post<Approval>(`/approvals/${a.id}/${ya ? "confirm" : "reject"}`);
       const err = (r.result as { error?: string } | null)?.error;
       const ok = r.status === "dijalankan";
-      setDialog((d) => d && { ...d, jawab: !ya ? "Baik, dibatalkan." : ok ? `Selesai. ${a.summary}` : `Gagal menjalankan: ${err ?? r.status}`, error: ya && !ok, konfirmasi: d.konfirmasi.filter((x) => x.id !== a.id) });
+      kata = !ya ? "Baik, dibatalkan." : ok ? `Selesai. ${a.summary}` : `Gagal menjalankan: ${err ?? r.status}`;
+      setDialog((d) => d && { ...d, jawab: kata, error: ya && !ok, konfirmasi: d.konfirmasi.filter((x) => x.id !== a.id) });
     } catch (e) {
-      setDialog((d) => d && { ...d, jawab: (e as Error).message, error: true });
+      kata = (e as Error).message;
+      setDialog((d) => d && { ...d, jawab: kata, error: true });
     } finally {
       setKerja(false);
+      jawabSuara(kata);
       onSelesai();
     }
   }
@@ -150,18 +202,6 @@ export function Perintah({
 
   return (
     <>
-      <ul className="aksi" aria-live="polite" aria-label="Aksi yang baru dikerjakan">
-        {kartu.map((k) => (
-          <li key={k.id} className={k.hasil}>
-            <span className="aksi-ikon">{k.hasil === "selesai" ? <Check /> : k.hasil === "menunggu" ? <Clock3 /> : <TriangleAlert />}</span>
-            <div>
-              <small>{KET[k.hasil]}</small>
-              <b>{k.label}</b>
-            </div>
-          </li>
-        ))}
-      </ul>
-
       <section className="dialog" data-on={buka && aktif} inert={!buka || !aktif} aria-label="Jawaban Queen AI">
         <div className="dialog-foto">
           <QueenAvatar size={64} ring />
@@ -202,7 +242,7 @@ export function Perintah({
       </section>
 
       <form
-        className={`perintah ${dikte.listening ? "is-dengar" : ""}`}
+        className={`perintah ${dikte.listening ? "is-dengar" : obrol ? "is-obrol" : ""}`}
         data-on={aktif}
         inert={!aktif}
         onSubmit={(e) => {
@@ -215,11 +255,11 @@ export function Perintah({
             type="button"
             className="perintah-mic"
             onClick={bicara}
-            disabled={kerja}
-            aria-label={dikte.listening ? "Berhenti mendengarkan" : "Beri perintah dengan suara"}
-            title={dikte.listening ? "Berhenti (V)" : "Bicara (V)"}
+            aria-pressed={obrol}
+            aria-label={obrol ? "Matikan mikrofon" : "Bicara dengan Queen AI"}
+            title={obrol ? "Matikan mikrofon (V)" : "Bicara (V)"}
           >
-            {dikte.listening ? <Square /> : <Mic />}
+            {obrol ? <MicOff /> : <Mic />}
           </button>
         )}
         <input
@@ -232,7 +272,7 @@ export function Perintah({
           readOnly={dikte.listening}
           maxLength={2_000}
           enterKeyHint="send"
-          placeholder={dikte.listening ? "Mendengarkan…" : (dikte.error ?? (tujuan ? `Suruh ${tujuan.nama}…` : "Suruh Queen AI…"))}
+          placeholder={dikte.listening ? "Mendengarkan… langsung bicara saja" : membaca ? "Queen AI menjawab…" : (dikte.error ?? (tujuan ? `Suruh ${tujuan.nama}…` : "Suruh Queen AI…"))}
           aria-label={tujuan ? `Perintah untuk ${tujuan.nama}` : "Perintah untuk Queen AI"}
         />
         {canSpeak() && (

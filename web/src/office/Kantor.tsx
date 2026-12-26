@@ -78,6 +78,8 @@ interface Agent {
   x: number;
   y: number;
   heading: number;
+  /** laju saat ini (piksel per detik), naik turun halus */
+  speed: number;
   path: Pos[];
   dest: Spot | null;
   at: Spot | null;
@@ -138,6 +140,7 @@ function buildAgents(staff: OfficeData["staff"]): Agent[] {
       x: seat.x,
       y: seat.y,
       heading: faceAngle(seat.face),
+      speed: 0,
       path: [],
       dest: null,
       at: home,
@@ -202,6 +205,8 @@ export function KantorPage() {
   const me = useMe();
   const perintah = useRef<PerintahHandle>(null);
   const pollRef = useRef<() => void>(() => {});
+  /** perintah sedang dikerjakan */
+  const cepat = useRef(false);
   const wrap = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const engineRef = useRef<OfficeEngine | null>(null);
@@ -222,7 +227,7 @@ export function KantorPage() {
   const [title, setTitle] = useState(() => sessionStorage.getItem(SEEN) !== "1");
   const [room, setRoom] = useState<Place | null>(null);
   const [iris, setIris] = useState(true);
-  const [showFeed, setShowFeed] = useState(() => window.innerWidth >= 1100);
+  const [showFeed, setShowFeed] = useState(false);
 
   const agentsRef = useRef<Agent[]>([]);
   const [agentKeys, setAgentKeys] = useState<string[]>([]);
@@ -369,12 +374,7 @@ export function KantorPage() {
         } else {
           syncMeeting(d.meeting);
           setData((prev) => (prev ? { ...prev, stats: d.stats, ai: d.ai } : d));
-          for (const e of d.events) {
-            react(e);
-            // aksi milik pengguna ini muncul sebagai kartu di sisi layar
-            if (e.actor === `staf:${me.id}`)
-              perintah.current?.aksi(`e${e.id}`, e.label, e.decision.startsWith("menunggu") ? "menunggu" : /^(ditolak|gagal|pin_salah)/.test(e.decision) ? "gagal" : "selesai");
-          }
+          for (const e of d.events) react(e);
           for (const m of d.messages) reactMsg(m);
           if (d.events.length) setFeed((f) => [...d.events.slice().reverse().map(toFeed), ...f].slice(0, 12));
           if (d.messages.length)
@@ -407,7 +407,9 @@ export function KantorPage() {
     }
     pollRef.current = () => void poll();
     poll();
-    const id = setInterval(() => document.visibilityState === "visible" && poll(), 4_000);
+    // selama perintah dikerjakan diambil lebih sering, supaya karyawan langsung bergerak
+    let n = 0;
+    const id = setInterval(() => document.visibilityState === "visible" && (cepat.current || ++n % 4 === 0) && void poll(), 1_000);
     return () => {
       alive = false;
       clearInterval(id);
@@ -675,6 +677,21 @@ export function KantorPage() {
     a.status = s === a.home ? "Bekerja di meja" : s.label;
   }
 
+  /** Ada rekan yang berjalan searah tepat di depan? */
+  function behind(a: Agent) {
+    const hx = Math.sin(a.heading);
+    const hy = Math.cos(a.heading);
+    return agentsRef.current.some((b) => {
+      if (b === a || !b.path.length) return false;
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const d2 = dx * dx + dy * dy;
+      if (d2 > 44 * 44 || Math.cos(b.heading - a.heading) < 0.3) return false;
+      const front = dx * hx + dy * hy;
+      return front > 4 || (front > -4 && a.key > b.key); // berdampingan: salah satu mengalah
+    });
+  }
+
   function tick(a: Agent, t: number, dt: number, walkingIdle: number) {
     let moving = false;
     if (t < a.holdUntil) {
@@ -684,10 +701,11 @@ export function KantorPage() {
       const dx = p.x - a.x;
       const dy = p.y - a.y;
       const dist = Math.hypot(dx, dy);
-      const step = (a.ai ? 74 : 66) * dt;
-      // langkah terakhir menuju kursi lebih pelan
+      // langkah terakhir menuju kursi lebih pelan; yang berjalan di belakang orang lain menjaga jarak
       const last = a.path.length === 1 && a.dest?.sit;
-      const st = last ? step * 0.6 : step;
+      const goal = (a.ai ? 74 : 66) * (last ? 0.6 : 1) * (behind(a) ? 0.3 : 1);
+      a.speed += (goal - a.speed) * Math.min(1, dt * 5);
+      const st = a.speed * dt;
       if (dist > 0.01) a.heading = Math.atan2(dx, dy);
       if (dist <= st) {
         a.x = p.x;
@@ -726,6 +744,8 @@ export function KantorPage() {
         }
       }
     }
+
+    if (!moving) a.speed = 0;
 
     const p = a.person;
     if (p) {
@@ -998,12 +1018,20 @@ export function KantorPage() {
         ref={perintah}
         aktif={screen === "kantor" || screen === "orang"}
         tujuan={focused && focused.key !== me.id && focused.role !== "owner" ? { nama: focused.ai ? "agen Queen AI" : focused.name, divisi: ROLE_LABEL[focused.role] } : undefined}
-        onKirim={() => {
+        onKirim={(teks) => {
+          cepat.current = true;
           pulse("queen", 6_000);
           const a = agentsRef.current.find((x) => x.key === me.id);
           if (a) signal(a.home);
+          // yang disuruh langsung menyahut, tidak menunggu jawaban selesai
+          const role = TUGAS.find(([re]) => re.test(teks))?.[1];
+          const b = focused && focused.key !== me.id ? focused : role && agentFor(role);
+          if (b && b !== a) say(b, "Siap, saya kerjakan", b.ai ? "ai" : "plain");
         }}
-        onSelesai={() => pollRef.current()}
+        onSelesai={() => {
+          cepat.current = false;
+          pollRef.current();
+        }}
       />
 
       <aside className="office-feed" data-on={showFeed && screen === "kantor"} inert={!showFeed || screen !== "kantor"} aria-live="polite">
@@ -1069,6 +1097,20 @@ const DOER: [RegExp, Role][] = [
   [/produksi|perintah_kerja/, "ppic"],
   [/pengingat|ajukan_pembayaran|cek_piutang|tagihan_lunas|po_dibayar/, "finance"],
   [/whatsapp|mode_percakapan|pelanggan|pesanan/, "sales"],
+];
+
+/** Kata dalam perintah -> divisi yang menyahut lebih dulu. */
+const TUGAS: [RegExp, Role][] = [
+  [/\b(po|pembelian|supplier|beli bahan|belikan)\b/i, "purchasing"],
+  [/\b(produksi|spk|jadwal produksi|kapasitas)\b/i, "ppic"],
+  [/\b(stok|gudang|barang (masuk|keluar|datang))\b/i, "inventory"],
+  [/\b(piutang|tagih\w*|invoice|faktur|bayar\w*|pembayaran|keuangan|kas|laba)\b/i, "finance"],
+  [/\b(iklan|konten|instagram|tiktok|digital)\b/i, "digital_marketing"],
+  [/\b(promo\w*|kampanye|marketing)\b/i, "marketing"],
+  [/\b(karyawan|cuti|absen\w*|gaji|shift)\b/i, "hr"],
+  [/\b(sistem|website|komputer|program|server|aplikasi)\b/i, "it"],
+  [/\b(pelanggan|customer|whatsapp|wa|pesanan|order|penjualan|sales)\b/i, "sales"],
+  [/\b(ringkasan|laporan|rekap|target)\b/i, "manager"],
 ];
 
 /** Tempat tugas dari alat arahkan_tim. "meja" tidak ada di sini: orangnya menghadap pemberi arahan dulu. */

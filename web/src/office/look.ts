@@ -1,6 +1,7 @@
 // Penampilan karakter: orang yang sama selalu terlihat sama, dan dua karyawan tidak berwajah sama selama wajah masih cukup.
 import type { Role } from "../../../shared/access.ts";
 import { SHIRT } from "./layout.ts";
+import type { Atasan, Baju } from "./three/manusia.ts";
 import type { HairStyle, Look } from "./three/person.ts";
 
 interface FaceInfo {
@@ -26,10 +27,29 @@ const FACES: FaceInfo[] = [
   { id: "nayaka", male: false, skin: "#d3a57f", hair: "#1f1917", style: "bun" },
   { id: "radmila", male: false, skin: "#d9af8b", hair: "#75716a", style: "hijab" },
   { id: "wanita6", male: false, skin: "#b98a66", hair: "#171313", style: "long" },
-  { id: "wanita7", male: false, skin: "#d6ae90", hair: "#6b4230", style: "hijab" },
+  { id: "wanita7", male: false, skin: "#d6ae90", hair: "#5f4436", style: "hijab" },
 ];
 
 const PANTS = ["#2B2B31", "#3A3F4B", "#4A4237", "#2F3540", "#5B5346"];
+
+/** Pakaian kantor per divisi: jas untuk pimpinan dan yang bertemu klien, kemeja atau blus untuk yang lain. */
+const BAJU: Record<Role, [pria: Atasan, wanita: Atasan, warna: string, celana: string, dasi: Baju["dasi"]]> = {
+  owner: ["jas", "jas", "#23262E", "#23262E", "merah"],
+  manager: ["jas", "jas", "#3A4250", "#3A4250", "biru"],
+  purchasing: ["kemeja", "blus", "#A9C0D6", "#2E3440", null],
+  ppic: ["kemeja", "blus", "#E4DCCB", "#4A4238", null],
+  inventory: ["kemeja", "blus", "#5F7356", "#33353A", null],
+  sales: ["jas", "jas", "#6E5A4C", "#6E5A4C", "merah"],
+  marketing: ["kemeja", "blus", "#C58B8F", "#2F3540", null],
+  digital_marketing: ["kemeja", "blus", "#F0ECE4", "#38424F", null],
+  finance: ["jas", "jas", "#4B4F57", "#4B4F57", "biru"],
+  hr: ["kemeja", "blus", "#9C8FB5", "#34343C", null],
+  it: ["kemeja", "blus", "#3F6F78", "#3B3D42", null],
+};
+function bajuFor(role: Role, male: boolean): Baju {
+  const [pria, wanita, warna, celana, dasi] = BAJU[role];
+  return { atasan: male ? pria : wanita, warna, celana, dasi: male ? dasi : null };
+}
 
 function hash(s: string) {
   let h = 2166136261;
@@ -60,6 +80,7 @@ export function lookFor(key: string, role: Role, ai: boolean, name = "", used = 
     shoes: (h >>> 14) % 3 === 0 ? "#3B2A20" : "#1C1C1F",
     ai,
     blazer: role === "owner",
+    baju: ai ? null : bajuFor(role, face.male),
     build: slim ? 0.95 + ((h >>> 10) % 5) * 0.01 : 0.99 + ((h >>> 10) % 5) * 0.012,
     slim,
   };

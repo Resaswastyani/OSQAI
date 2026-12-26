@@ -5,6 +5,8 @@ import * as THREE from "three";
 import { std } from "./build.ts";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { buildHead } from "./head.ts";
+import { bahanViscose, kainHijab } from "./kain.ts";
+import { Manusia, SKALA, type Baju } from "./manusia.ts";
 import { glowTexture } from "./textures.ts";
 
 export type Carry = "doc" | "coffee" | "box" | null;
@@ -24,6 +26,8 @@ export interface Look {
   shoes: string;
   ai: boolean;
   blazer: boolean;
+  /** pakaian kantor (kosong untuk agen AI) */
+  baju: Baju | null;
   /** skala tinggi badan, sekitar 0,95 - 1,04 */
   build: number;
   /** bahu lebih ramping */
@@ -102,6 +106,8 @@ export class Person {
   private spine: THREE.Group;
   private head: THREE.Group;
   private headLod = new THREE.LOD();
+  /** badan manusia utuh; agen AI tetap memakai rangka robot di kelas ini */
+  private manusia: Manusia | null = null;
   private leg: [THREE.Group, THREE.Group];
   private knee: [THREE.Group, THREE.Group];
   private ankle: [THREE.Group, THREE.Group];
@@ -132,6 +138,22 @@ export class Person {
 
     this.root.add(this.body);
     this.root.scale.setScalar(look.build);
+    if (look.baju) {
+      const h = (this.manusia = new Manusia(!look.slim, look.build * SKALA));
+      h.group.scale.setScalar(SKALA);
+      this.root.add(h.group);
+      h.pakai(look.baju, look.skin)
+        .then(() => (this.body.visible = false))
+        .catch((e) => console.warn("Badan rinci tidak termuat, memakai figur sederhana.", e));
+      if (look.style === "hijab" && look.face)
+        kainHijab(look.face)
+          .then((g) => {
+            // mengikuti kepala di atas, mengikuti dada mulai dari pangkal leher
+            h.kain(g, bahanViscose(look.hair), (_x, y) => THREE.MathUtils.smoothstep(y, -0.21, -0.09));
+            this.headLod.traverse((o) => o.name === "kerudung" && (o.visible = false));
+          })
+          .catch((e) => console.warn("Hijab rinci tidak termuat, memakai bentuk sederhana.", e));
+    }
 
     // ----- panggul dan kaki -----
     this.hips = joint(this.body, 0, HIP_STAND, 0);
@@ -206,7 +228,7 @@ export class Person {
     // leher dan kepala
     part(this.spine, new THREE.CylinderGeometry(0.047, 0.054, 0.12, 14), ai ? shell : skin, 0, 0.57, 0.005);
     this.head = joint(this.spine, 0, 0.7, 0.012);
-    this.head.add(this.headLod);
+    (this.manusia?.kepala ?? this.head).add(this.headLod);
     const plain = new THREE.Group();
     this.headLod.addLevel(plain, 0);
     const skull = part(plain, new THREE.SphereGeometry(0.1, 24, 18), ai ? shell : skin);
@@ -319,6 +341,7 @@ export class Person {
     if (look.style === "hijab") {
       const scarf = std(look.hair, 0.9);
       const cover = part(head, new THREE.SphereGeometry(0.113, 26, 18, Math.PI / 2 + 0.82, Math.PI * 2 - 1.64, 0, Math.PI * 0.86), scarf, 0, 0.006, -0.004);
+      cover.name = "kerudung";
       cover.scale.set(0.93, 1.1, 1.03);
       const drape = part(
         head,
@@ -331,6 +354,7 @@ export class Person {
         ]),
         scarf,
       );
+      drape.name = "kerudung";
       drape.scale.set(1, 1, 0.72);
       return;
     }
@@ -361,6 +385,7 @@ export class Person {
   }
 
   update(dt: number, paused: boolean) {
+    const before = this.heading;
     const p = this.root.position;
     const moved = Math.hypot(p.x - this.lastX, p.z - this.lastZ);
     this.lastX = p.x;
@@ -373,6 +398,13 @@ export class Person {
     diff = Math.atan2(Math.sin(diff), Math.cos(diff));
     this.heading += diff * Math.min(1, dt * 9);
     this.root.rotation.y = this.heading;
+
+    if (this.manusia) {
+      const turn = Math.atan2(Math.sin(this.heading - before), Math.cos(this.heading - before));
+      this.manusia.update(dt, { moving: this.moving, seated: this.seated, typing: this.typing, carry: this.carry, jarak: moved, belok: dt > 0 ? turn / dt : 0 });
+      this.sitAmt = this.seated ? Math.min(1, this.sitAmt + dt / 0.8) : Math.max(0, this.sitAmt - dt / 0.8);
+      if (!this.body.visible) return;
+    }
 
     this.phase += (moved / (STRIDE * this.look.build)) * Math.PI * 2;
     this.walkAmt += ((this.moving ? 1 : 0) - this.walkAmt) * Math.min(1, dt * 7);
