@@ -6,7 +6,7 @@ export default defineConfig({
   plugins: [react()],
   server: {
     port: 5173,
-    proxy: { "/api": "http://localhost:3000" },
+    proxy: { "/api": process.env.API_URL ?? "http://localhost:3000" },
     fs: { allow: [".."] },
   },
   build: { outDir: "dist", emptyOutDir: true, chunkSizeWarningLimit: 800 },

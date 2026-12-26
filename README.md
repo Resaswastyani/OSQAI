@@ -49,7 +49,7 @@ Model cadangan tidak menolong kalau API key salah (401) atau saldo OpenRouter ha
 | `LLM_FALLBACK_BASE_URL` | alamat API yang kompatibel dengan OpenAI, tanpa `/chat/completions` |
 | `LLM_FALLBACK_MODELS` | nama model di layanan itu, dipisah koma; harus mendukung tools |
 
-**Groq** (`GROQ_API_KEY`) dipakai lebih dulu kalau key-nya terisi, supaya jatah OpenRouter tidak cepat habis. Limit Groq dihitung per model, jadi `GROQ_MODELS` berisi beberapa model yang bergiliran. Kalau semuanya kena limit, atau satu permintaan terlalu besar untuk batas token per menit, QDAI pindah ke OpenRouter. Isi permintaan (termasuk data pelanggan) ikut terkirim ke Groq, jadi periksa kebijakan datanya.
+**Groq** (`GROQ_API_KEY`) dipakai lebih dulu kalau key-nya terisi, supaya jatah OpenRouter tidak cepat habis. Limit Groq dihitung per model, jadi `GROQ_MODELS` berisi semua model Groq yang bisa memakai alat, dan model yang sedang kena limit dilewati sampai jatahnya pulih. Kalau semuanya kena limit, atau satu permintaan terlalu besar untuk batas token per menit, QDAI pindah ke OpenRouter. Isi permintaan (termasuk data pelanggan) ikut terkirim ke Groq, jadi periksa kebijakan datanya.
 
 Cadangan aktif hanya kalau ketiganya terisi. Setelah OpenRouter gagal, permintaan langsung ke cadangan selama 1 menit, lalu OpenRouter dicoba lagi. `OPENROUTER_DATA_COLLECTION=deny` tidak berlaku di layanan cadangan, jadi periksa kebijakan data layanan itu.
 

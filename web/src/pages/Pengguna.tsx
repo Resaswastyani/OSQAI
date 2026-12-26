@@ -19,6 +19,7 @@ const ROLE_DESC: Record<Role, string> = {
   digital_marketing: "Data pelanggan untuk kampanye",
   finance: "Tagihan, piutang, pembayaran",
   hr: "Administrasi umum, Queen AI",
+  it: "Memantau otomasi dan log sistem",
 };
 
 export function PenggunaPage() {

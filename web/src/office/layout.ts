@@ -43,7 +43,7 @@ export const ROOMS: Room[] = [
   { id: "pantry", name: "Pantry", x: 1080, y: 20, w: 260, h: 400, side: "top", door: 1230, lane: 1230, floor: "tile" },
   { id: "surat", name: "Printer & Surat", x: 1340, y: 20, w: 240, h: 400, side: "top", door: 1440, lane: 1440, floor: "vinyl" },
   { id: "ops", name: "Purchasing & PPIC", x: 20, y: 500, w: 400, h: 380, side: "bottom", door: 220, lane: 220, floor: "carpet", glass: true },
-  { id: "queen", name: "Queen AI", x: 420, y: 500, w: 400, h: 380, side: "bottom", door: 620, lane: 620, floor: "epoxy" },
+  { id: "queen", name: "Queen AI & IT", x: 420, y: 500, w: 400, h: 380, side: "bottom", door: 620, lane: 620, floor: "epoxy" },
   { id: "sales", name: "Sales & Marketing", x: 820, y: 500, w: 380, h: 380, side: "bottom", door: 1010, lane: 1010, floor: "carpet", glass: true },
   { id: "gudang", name: "Gudang", x: 1200, y: 500, w: 380, h: 380, side: "bottom", door: 1300, lane: 1300, floor: "concrete" },
 ];
@@ -60,6 +60,8 @@ export interface Seat {
   /** arah wajah saat duduk (meja ada di depannya) */
   face: Face;
   big?: boolean;
+  /** titik antara dari jalur ruangan (menghindari benda di tengah ruangan) */
+  via?: Pos[];
 }
 
 export const SEATS: Seat[] = [
@@ -76,6 +78,7 @@ export const SEATS: Seat[] = [
   { id: "s-marketing", room: "sales", role: "marketing", x: 1080, y: 640, face: "n" },
   { id: "s-digital", room: "sales", role: "digital_marketing", x: 900, y: 790, face: "n" },
   { id: "s-sales2", room: "sales", role: null, x: 1080, y: 790, face: "n" },
+  { id: "s-it", room: "queen", role: "it", x: 492, y: 822, face: "n", via: [{ x: 546, y: 572 }, { x: 546, y: 822 }] },
   { id: "s-inventory", room: "gudang", role: "inventory", x: 1250, y: 800, face: "n" },
 ];
 
@@ -161,18 +164,19 @@ export function approachOf(s: Spot): Pos {
 
 /** Titik keluar dari kursi: kebalikan jalur masuk. */
 export function exitOf(s: Spot | null): Pos[] {
-  if (!s?.sit) return [];
+  if (!s) return [];
+  if (!s.sit) return (s.via ?? []).slice().reverse();
   return [approachOf(s), ...(s.via ?? []).slice().reverse()];
 }
 
 export function seatSpot(seat: Seat): Spot {
-  return { x: seat.x, y: seat.y, room: seat.room, face: seat.face, sit: true, label: "Bekerja di meja" };
+  return { x: seat.x, y: seat.y, room: seat.room, face: seat.face, sit: true, label: "Bekerja di meja", via: seat.via };
 }
 
 /** Berdiri di samping kursi rekan, menghadap ke arahnya. */
 export function visitSpot(seat: Seat, label: string): Spot {
   const dy = seat.face === "n" ? 30 : -30;
-  return { x: seat.x + 34, y: seat.y + dy, room: seat.room, faceTo: { x: seat.x, y: seat.y }, label };
+  return { x: seat.x + 34, y: seat.y + dy, room: seat.room, faceTo: { x: seat.x, y: seat.y }, label, via: seat.via };
 }
 
 export function roomAt(x: number, y: number): RoomId {
@@ -247,4 +251,5 @@ export const SHIRT: Record<Role, string> = {
   digital_marketing: "#2F4A6B",
   finance: "#DDE7E4",
   hr: "#8A7AA8",
+  it: "#3E6B66",
 };

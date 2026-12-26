@@ -4,6 +4,7 @@ import { Activity, Boxes, Building2, ChevronLeft, ChevronRight, Coffee, Crown, F
 import { useCallback, useEffect, useRef, useState, type ComponentType } from "react";
 import { ROLE_LABEL, type Role } from "../../../shared/access.ts";
 import { api } from "../lib/api.ts";
+import { useMe } from "../lib/auth.tsx";
 import { hourWib, time } from "../lib/format.ts";
 import { useNow } from "../lib/hooks.ts";
 import {
@@ -26,7 +27,9 @@ import {
 } from "./layout.ts";
 import type { FxKind, LightMode, OfficeEngine } from "./three/engine.ts";
 import { lookFor } from "./look.ts";
+import { Perintah, type PerintahHandle } from "./Perintah.tsx";
 import type { Carry, Look, Person } from "./three/person.ts";
+import { Typewriter } from "./Typewriter.tsx";
 import "./office.css";
 
 // ---------- Data dari server ----------
@@ -116,6 +119,7 @@ function interrupt(a: Agent) {
 function buildAgents(staff: OfficeData["staff"]): Agent[] {
   const free = [...SEATS];
   const agents: Agent[] = [];
+  const faces = new Set<string>();
   const take = (role: Role) => {
     let i = free.findIndex((s) => s.role === role);
     if (i < 0) i = free.findIndex((s) => s.role === null);
@@ -148,7 +152,7 @@ function buildAgents(staff: OfficeData["staff"]): Agent[] {
       seated: true,
       carry: null,
       status: "Bekerja di meja",
-      look: lookFor(key, role, ai),
+      look: lookFor(key, role, ai, fullName, faces),
     };
   };
   for (const u of staff) {
@@ -189,32 +193,15 @@ const LIGHTS: { mode: LightMode; label: string; icon: ComponentType }[] = [
 
 const SEEN = "qdai-kantor-pembuka";
 
-/** Teks muncul huruf demi huruf, seperti dialog film. */
-function Typewriter({ text }: { text: string }) {
-  const [n, setN] = useState(0);
-  useEffect(() => {
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return setN(text.length);
-    setN(0);
-    const id = setInterval(() => setN((x) => (x >= text.length ? (clearInterval(id), x) : x + 1)), 28);
-    return () => clearInterval(id);
-  }, [text]);
-  return (
-    <p aria-label={text}>
-      <span aria-hidden>{text.slice(0, n)}</span>
-      <i className="firefly" aria-hidden />
-      <span className="rest" aria-hidden>
-        {text.slice(n)}
-      </span>
-    </p>
-  );
-}
-
 // ---------- Komponen utama ----------
 
 type Bubble = { text: string; tone: Tone; until: number };
 type FloatBubble = Bubble & { id: number; x: number; y: number };
 
 export function KantorPage() {
+  const me = useMe();
+  const perintah = useRef<PerintahHandle>(null);
+  const pollRef = useRef<() => void>(() => {});
   const wrap = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const engineRef = useRef<OfficeEngine | null>(null);
@@ -355,7 +342,15 @@ export function KantorPage() {
   // ----- ambil data -----
   useEffect(() => {
     let alive = true;
+    let running = false;
+    let again = false;
     async function poll() {
+      // satu pengambilan pada satu waktu supaya kejadian yang sama tidak diputar dua kali
+      if (running) {
+        again = true;
+        return;
+      }
+      running = true;
       try {
         const c = cursor.current;
         const d = await api<OfficeData>(`/office?after=${c.after}&afterMsg=${c.afterMsg}`);
@@ -374,7 +369,12 @@ export function KantorPage() {
         } else {
           syncMeeting(d.meeting);
           setData((prev) => (prev ? { ...prev, stats: d.stats, ai: d.ai } : d));
-          for (const e of d.events) react(e);
+          for (const e of d.events) {
+            react(e);
+            // aksi milik pengguna ini muncul sebagai kartu di sisi layar
+            if (e.actor === `staf:${me.id}`)
+              perintah.current?.aksi(`e${e.id}`, e.label, e.decision.startsWith("menunggu") ? "menunggu" : /^(ditolak|gagal|pin_salah)/.test(e.decision) ? "gagal" : "selesai");
+          }
           for (const m of d.messages) reactMsg(m);
           if (d.events.length) setFeed((f) => [...d.events.slice().reverse().map(toFeed), ...f].slice(0, 12));
           if (d.messages.length)
@@ -397,8 +397,15 @@ export function KantorPage() {
         if (d.messages.length) c.afterMsg = Math.max(c.afterMsg, ...d.messages.map((m) => m.id));
       } catch (e) {
         if (alive) setError((e as Error).message);
+      } finally {
+        running = false;
+        if (again && alive) {
+          again = false;
+          void poll();
+        }
       }
     }
+    pollRef.current = () => void poll();
     poll();
     const id = setInterval(() => document.visibilityState === "visible" && poll(), 4_000);
     return () => {
@@ -839,6 +846,7 @@ export function KantorPage() {
   onKey.current = (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey || (e.target as HTMLElement).closest?.("input, textarea, select")) return;
     if (e.key === "f" || e.key === "F") toggleFull();
+    else if ((e.key === "v" || e.key === "V") && !e.repeat && (screen === "kantor" || screen === "orang")) perintah.current?.bicara();
     else if (e.key === "Enter" && title && engineReady && !(e.target as HTMLElement).closest?.("button, a")) enter();
     else if (e.key === "ArrowRight" && focus) step(1);
     else if (e.key === "ArrowLeft" && focus) step(-1);
@@ -986,6 +994,18 @@ export function KantorPage() {
         </div>
       </div>
 
+      <Perintah
+        ref={perintah}
+        aktif={screen === "kantor" || screen === "orang"}
+        tujuan={focused && focused.key !== me.id && focused.role !== "owner" ? { nama: focused.ai ? "agen Queen AI" : focused.name, divisi: ROLE_LABEL[focused.role] } : undefined}
+        onKirim={() => {
+          pulse("queen", 6_000);
+          const a = agentsRef.current.find((x) => x.key === me.id);
+          if (a) signal(a.home);
+        }}
+        onSelesai={() => pollRef.current()}
+      />
+
       <aside className="office-feed" data-on={showFeed && screen === "kantor"} inert={!showFeed || screen !== "kantor"} aria-live="polite">
         <h2>Aktivitas langsung</h2>
         {error && <div className="feed-item red">{error}</div>}
@@ -1070,6 +1090,7 @@ const AI_LINES: Partial<Record<Role, string[]>> = {
   digital_marketing: ["Membaca tren chat", "Menyiapkan konten"],
   finance: ["Memeriksa piutang", "Mencocokkan pembayaran"],
   hr: ["Merapikan data karyawan", "Menyiapkan jadwal shift"],
+  it: ["Memeriksa log sistem", "Merapikan kode program"],
 };
 
 function Stat({ label, value, warn }: { label: string; value?: number; warn?: boolean }) {

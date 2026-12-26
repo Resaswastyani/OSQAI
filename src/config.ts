@@ -39,7 +39,7 @@ const Env = z.object({
   // Groq: kalau key terisi, dipakai lebih dulu supaya jatah OpenRouter awet. Limit Groq dihitung per model.
   GROQ_API_KEY: z.string().default("").transform(unquote),
   GROQ_BASE_URL: z.string().default("https://api.groq.com/openai/v1"),
-  GROQ_MODELS: csv("openai/gpt-oss-120b,qwen/qwen3.8-27b,openai/gpt-oss-20b"),
+  GROQ_MODELS: csv("openai/gpt-oss-120b,qwen/qwen3.8-27b,openai/gpt-oss-20b,openai/gpt-oss-safeguard-20b"),
   /** Groq menghitung batas jawaban sebagai token terpakai, jadi dibuat lebih kecil. */
   GROQ_MAX_TOKENS: z.coerce.number().int().min(200).default(1_500),
   // Layanan AI cadangan (kompatibel OpenAI). Aktif kalau ketiganya terisi.

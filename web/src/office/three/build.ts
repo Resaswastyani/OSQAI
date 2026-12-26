@@ -470,7 +470,8 @@ export function buildOffice(scene: THREE.Scene): OfficeHandles {
     ppic: "chart",
     sales: "chat",
     marketing: "chart",
-    digital_marketing: "code",
+    digital_marketing: "chart",
+    it: "code",
     inventory: "sheet",
   };
   SEATS.forEach((s, i) => desk(root, s, s.role ? SCREEN_BY_ROLE[s.role]! : (["dashboard", "sheet", "chat"] as ScreenKind[])[i % 3]!, screens, i));

@@ -77,7 +77,7 @@ test("dashboard dan kantor bisa dibuka; pesanan baru membuat invoice", async () 
     assert.ok(dash.sales7.omzet >= 1_900_000);
     assert.equal(dash.receivables, null, "sales tidak melihat tagihan");
     const office = (await (await app.request("/api/office", { headers: { cookie } })).json()) as any;
-    assert.equal(office.staff.length, 10);
+    assert.equal(office.staff.length, 11);
     assert.ok(office.events.some((e: { action: string }) => e.action === "buat_pesanan"));
   } finally {
     await close();

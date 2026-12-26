@@ -24,6 +24,7 @@ export const DEMO_USERS: { name: string; email: string; role: Role; phone: strin
   { name: "Nayaka Anindita", email: "digital@demo.qdai", role: "digital_marketing", phone: "628000000008" },
   { name: "Radmila Cahyaningrum", email: "finance@demo.qdai", role: "finance", phone: "628000000009" },
   { name: "Tirta Abhinaya", email: "hr@demo.qdai", role: "hr", phone: "628000000010" },
+  { name: "Bayanaka Pradipta", email: "it@demo.qdai", role: "it", phone: "628000000011" },
 ];
 
 export async function seedDemo(q: Queryable, password?: string) {

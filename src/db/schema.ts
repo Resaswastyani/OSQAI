@@ -2,6 +2,22 @@ import type { Db } from "./db.ts";
 
 const ROLE_CHECK = `'owner','manager','purchasing','ppic','inventory','sales','marketing','digital_marketing','finance','hr'`;
 
+// Akun contoh lama -> nama baru. Hanya baris contoh yang namanya belum diubah sendiri oleh pemilik.
+const RENAMED: [table: "users" | "customers", key: string, from: string, to: string][] = [
+  ["users", "owner@demo.qdai", "Budi Santoso", "Adhyaksa Wirabumi"],
+  ["users", "manager@demo.qdai", "Lina Kartika", "Kinanthi Larasati"],
+  ["users", "purchasing@demo.qdai", "Sari Wulandari", "Saskia Maheswari"],
+  ["users", "ppic@demo.qdai", "Joko Prasetyo", "Jagadhita Wiratama"],
+  ["users", "gudang@demo.qdai", "Andi Nugroho", "Arkana Bagaskara"],
+  ["users", "sales@demo.qdai", "Dewi Lestari", "Davina Prameswari"],
+  ["users", "marketing@demo.qdai", "Rudi Hartono", "Raksaka Danendra"],
+  ["users", "digital@demo.qdai", "Nina Amalia", "Nayaka Anindita"],
+  ["users", "finance@demo.qdai", "Rina Marlina", "Radmila Cahyaningrum"],
+  ["users", "hr@demo.qdai", "Tono Wijaya", "Tirta Abhinaya"],
+  ["customers", "CUS-DEMO-02", "Ratna Sari", "Galuh Candrakirana"],
+  ["customers", "CUS-DEMO-03", "Fajar Ramadhan", "Elang Samudra"],
+];
+
 export const MIGRATIONS: { version: number; name: string; sql: string }[] = [
   {
     version: 1,
@@ -239,6 +255,24 @@ create table if not exists meetings (
   ends_at timestamptz not null
 );
 create index if not exists meetings_ends_idx on meetings(ends_at);
+`,
+  },
+  {
+    version: 3,
+    name: "divisi IT dan nama karyawan contoh",
+    sql: `
+alter table users drop constraint if exists users_role_check;
+alter table users add constraint users_role_check check (role in (${ROLE_CHECK},'it'));
+${RENAMED.map(([t, key, from, to]) => `update ${t} set name = '${to}' where ${t === "users" ? "email" : "id"} = '${key}' and name = '${from}';`).join("\n")}
+update customers set company = 'Konveksi Galuh' where id = 'CUS-DEMO-02' and company = 'Konveksi Ratna';
+update messages set text = replace(text, 'Bu Ratna', 'Bu Galuh') where customer_id = 'CUS-DEMO-02';
+update messages set text = replace(text, 'Kak Fajar', 'Kak Elang') where customer_id = 'CUS-DEMO-03';
+-- Karyawan IT untuk data contoh; password-nya sama dengan akun contoh HR.
+insert into users (id, name, email, role, phone, password_hash)
+select 'USR-DEMO-IT', 'Bayanaka Pradipta', 'it@demo.qdai', 'it',
+  case when exists (select 1 from users where phone = '628000000011') then null else '628000000011' end, password_hash
+from users where email = 'hr@demo.qdai'
+on conflict do nothing;
 `,
   },
 ];

@@ -11,6 +11,7 @@ export const ROLES = [
   "digital_marketing",
   "finance",
   "hr",
+  "it",
 ] as const;
 export type Role = (typeof ROLES)[number];
 
@@ -25,6 +26,7 @@ export const ROLE_LABEL: Record<Role, string> = {
   digital_marketing: "Digital Marketing",
   finance: "Finance",
   hr: "HR & Admin",
+  it: "IT & Programmer",
 };
 
 export type Module =
@@ -58,7 +60,7 @@ export const ACCESS: Record<Module, Rule> = {
   pelanggan: { read: [...LEAD, "sales", "marketing", "digital_marketing", "finance"], write: [...LEAD, "sales"] },
   whatsapp: { read: [...LEAD, "sales"], write: [...LEAD, "sales"] },
   tagihan: { read: [...LEAD, "finance"], write: ["owner", "finance"] },
-  otomasi: { read: LEAD, write: LEAD },
+  otomasi: { read: [...LEAD, "it"], write: LEAD },
   pengguna: { read: LEAD, write: ["owner"] },
 };
 

@@ -155,3 +155,19 @@ test("Groq dipakai lebih dulu dengan urutan model sendiri; 413 pindah tanpa jeda
   assert.deepEqual(r.bodies[0].models, CHAIN);
   assert.equal((await llm.chat(req)).model, "g1", "permintaan berikutnya tetap mencoba Groq");
 });
+
+test("model yang kena limit dilewati sampai jatahnya pulih", async () => {
+  let now = 0;
+  const limited = () => new Response(JSON.stringify({ error: { message: "limit harian" } }), { status: 429, headers: { "retry-after": "600" } });
+  const g = fakeFetch([limited(), ok("g2"), ok("g2"), limited(), ok("g1")]);
+  const llm = new OpenRouterClient({ apiKey: "g", openRouter: false, label: "Groq", maxAttempts: 2, fetchImpl: g.impl, sleep: async () => {}, now: () => now });
+  const req = { chain: ["g1", "g2"], messages: [{ role: "user" as const, content: "hai" }] };
+  await llm.chat(req);
+  await llm.chat(req);
+  assert.deepEqual(g.bodies.map((b) => b.model), ["g1", "g2", "g2"], "g1 tidak dicoba lagi selama masih limit");
+  await assert.rejects(llm.chat(req), /limit/);
+  await assert.rejects(llm.chat(req), /semua model sedang kena limit/);
+  assert.equal(g.bodies.length, 4, "tidak ada permintaan sia-sia");
+  now = 601_000;
+  assert.equal((await llm.chat(req)).model, "g1");
+});

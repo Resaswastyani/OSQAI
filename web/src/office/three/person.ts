@@ -1,13 +1,21 @@
 // Figur orang proporsional (tinggi sekitar 1,72 m) dengan rangka sendi sederhana:
-// pinggul, lutut, pergelangan kaki, bahu, siku, leher. Gaya figur maket arsitektur (tanpa wajah).
+// pinggul, lutut, pergelangan kaki, bahu, siku, leher. Gaya figur maket arsitektur dengan kepala manusia realistis
+// (three/head.ts) yang dipakai saat kamera dekat; dari jauh cukup kepala sederhana.
 import * as THREE from "three";
 import { std } from "./build.ts";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { buildHead } from "./head.ts";
 import { glowTexture } from "./textures.ts";
 
 export type Carry = "doc" | "coffee" | "box" | null;
 export type HairStyle = "short" | "long" | "bun" | "hijab";
 
+/** Jarak kamera (meter) saat kepala rinci diganti kepala sederhana. */
+const FAR_HEAD = 17;
+
 export interface Look {
+  /** wajah di aset/wajah (kosong untuk agen AI) */
+  face: string | null;
   skin: string;
   hair: string;
   style: HairStyle;
@@ -52,6 +60,28 @@ function joint(parent: THREE.Object3D, x = 0, y = 0, z = 0) {
   return g;
 }
 
+/** Telapak, empat jari, dan ibu jari menjadi satu geometri. */
+function handGeometry(side: 1 | -1) {
+  const bits: THREE.BufferGeometry[] = [];
+  const wrist = new THREE.CapsuleGeometry(0.021, 0.03, 4, 10);
+  bits.push(wrist);
+  const palm = new THREE.SphereGeometry(0.036, 14, 10);
+  palm.scale(0.45, 1.05, 0.95);
+  palm.translate(0, -0.045, 0);
+  bits.push(palm);
+  [0.9, 1, 0.95, 0.78].forEach((l, i) => {
+    const f = new THREE.CapsuleGeometry(0.0078, 0.05 * l, 3, 8);
+    f.rotateZ(side * -0.14);
+    f.translate(side * -0.004, -0.092 - 0.012 * l, 0.024 - i * 0.0155);
+    bits.push(f);
+  });
+  const thumb = new THREE.CapsuleGeometry(0.009, 0.036, 3, 8);
+  thumb.rotateX(-0.6);
+  thumb.translate(side * -0.008, -0.05, 0.038);
+  bits.push(thumb);
+  return mergeGeometries(bits)!;
+}
+
 let contactTex: THREE.Texture | undefined;
 
 export class Person {
@@ -71,6 +101,7 @@ export class Person {
   private hips: THREE.Group;
   private spine: THREE.Group;
   private head: THREE.Group;
+  private headLod = new THREE.LOD();
   private leg: [THREE.Group, THREE.Group];
   private knee: [THREE.Group, THREE.Group];
   private ankle: [THREE.Group, THREE.Group];
@@ -146,11 +177,13 @@ export class Person {
         [0.14, 0.2],
         [0.15, 0.28],
         [0.166, 0.36],
-        [0.17, 0.42],
-        [0.158, 0.47],
-        [0.112, 0.505],
-        [0.055, 0.525],
-        [0.001, 0.53],
+        [0.176, 0.42],
+        [0.184, 0.45],
+        [0.178, 0.478],
+        [0.142, 0.502],
+        [0.092, 0.522],
+        [0.055, 0.54],
+        [0.001, 0.542],
       ]),
       shirt,
     );
@@ -173,28 +206,43 @@ export class Person {
     // leher dan kepala
     part(this.spine, new THREE.CylinderGeometry(0.047, 0.054, 0.12, 14), ai ? shell : skin, 0, 0.57, 0.005);
     this.head = joint(this.spine, 0, 0.7, 0.012);
-    const skull = part(this.head, new THREE.SphereGeometry(0.1, 24, 18), ai ? shell : skin);
+    this.head.add(this.headLod);
+    const plain = new THREE.Group();
+    this.headLod.addLevel(plain, 0);
+    const skull = part(plain, new THREE.SphereGeometry(0.1, 24, 18), ai ? shell : skin);
     skull.scale.set(0.9, 1.1, 1.0);
     if (!ai) {
       // telinga dan hidung kecil memberi arah wajah
       for (const s of [-1, 1]) {
-        const ear = part(this.head, new THREE.SphereGeometry(0.022, 10, 8), skin, s * 0.089, -0.005, -0.005);
+        const ear = part(plain, new THREE.SphereGeometry(0.022, 10, 8), skin, s * 0.089, -0.005, -0.005);
         ear.scale.set(0.5, 1, 0.8);
       }
-      const nose = part(this.head, new THREE.SphereGeometry(0.018, 10, 8), skin, 0, -0.012, 0.098);
+      const nose = part(plain, new THREE.SphereGeometry(0.018, 10, 8), skin, 0, -0.012, 0.098);
       nose.scale.set(0.8, 1.2, 1);
     }
-    this.buildHair(look, ai, gold);
+    this.buildHair(plain, look, ai, gold);
+    if (look.face) {
+      // kerah kemeja di pangkal leher
+      const collar = part(this.spine, new THREE.CylinderGeometry(0.062, 0.078, 0.05, 28, 1, true, 0.42, Math.PI * 2 - 0.84), std(look.blazer ? "#F3F1EC" : look.shirt, 0.82, 0, { side: THREE.DoubleSide }), 0, 0.535, 0.002);
+      collar.scale.z = 0.92;
+      collar.rotation.x = 0.12;
+      buildHead(look.face)
+        .then((h) => {
+          this.headLod.levels.length = 0;
+          this.headLod.addLevel(h, 0);
+          this.headLod.addLevel(plain, FAR_HEAD, 0.05);
+        })
+        .catch((e) => console.warn("Wajah rinci tidak termuat, memakai kepala sederhana.", e));
+    }
 
     // ----- lengan -----
     const mkArm = (side: 1 | -1) => {
-      const shoulder = joint(this.spine, side * 0.2 * sx, 0.47, -0.005);
-      part(shoulder, new THREE.SphereGeometry(0.056, 14, 10), shirt, 0, 0.005, 0).scale.set(1, 0.9, 1);
-      part(shoulder, new THREE.CapsuleGeometry(0.046, 0.21, 4, 12), shirt, 0, -0.15, 0);
+      const shoulder = joint(this.spine, side * 0.182 * sx, 0.452, -0.005);
+      // bahu membulat lalu mengecil ke siku dalam satu bentuk, seperti lengan baju sungguhan
+      part(shoulder, lathe([[0.001, -0.345], [0.03, -0.335], [0.041, -0.3], [0.045, -0.2], [0.051, -0.09], [0.054, -0.03], [0.05, 0.012], [0.034, 0.038], [0.001, 0.046]]), shirt);
       const elbow = joint(shoulder, 0, -0.3, 0);
-      part(elbow, new THREE.CapsuleGeometry(0.039, 0.19, 4, 12), look.blazer || ai ? shirt : shirt, 0, -0.13, 0);
-      const h = part(elbow, new THREE.SphereGeometry(0.042, 12, 10), hand, 0, -0.285, 0.005);
-      h.scale.set(0.75, 1.2, 0.55);
+      part(elbow, lathe([[0.001, -0.252], [0.031, -0.25], [0.034, -0.2], [0.04, -0.09], [0.042, -0.01], [0.03, 0.032], [0.001, 0.04]]), shirt);
+      part(elbow, handGeometry(side), hand, 0, -0.245, 0.002);
       return { shoulder, elbow };
     };
     const AL = mkArm(1);
@@ -254,15 +302,15 @@ export class Person {
     this.root.add(this.hit);
   }
 
-  private buildHair(look: Look, ai: boolean, gold: THREE.Material) {
+  private buildHair(head: THREE.Group, look: Look, ai: boolean, gold: THREE.Material) {
     if (ai) {
       // visor gelap melingkar dan aksen emas
-      const visor = part(this.head, new THREE.SphereGeometry(0.103, 28, 10, Math.PI / 2 - 1.05, 2.1, 1.25, 0.5), std("#141417", 0.12, 0.4));
+      const visor = part(head, new THREE.SphereGeometry(0.103, 28, 10, Math.PI / 2 - 1.05, 2.1, 1.25, 0.5), std("#141417", 0.12, 0.4));
       visor.scale.set(0.92, 1.1, 1.02);
-      const line = part(this.head, new THREE.TorusGeometry(0.098, 0.004, 6, 40, 1.6), std("#E8C27A", 0.4, 0, { emissive: "#E0B357", emissiveIntensity: 2 }), 0, 0.0, 0);
+      const line = part(head, new THREE.TorusGeometry(0.098, 0.004, 6, 40, 1.6), std("#E8C27A", 0.4, 0, { emissive: "#E0B357", emissiveIntensity: 2 }), 0, 0.0, 0);
       line.rotation.set(Math.PI / 2, 0, Math.PI / 2 - 0.8);
       line.scale.set(0.95, 1.06, 1);
-      const crest = part(this.head, new THREE.TorusGeometry(0.1, 0.007, 6, 40, Math.PI), gold, 0, 0.0, 0);
+      const crest = part(head, new THREE.TorusGeometry(0.1, 0.007, 6, 40, Math.PI), gold, 0, 0.0, 0);
       crest.rotation.set(0, Math.PI / 2, 0);
       crest.scale.set(1, 1.1, 0.92);
       return;
@@ -270,10 +318,10 @@ export class Person {
     const hair = std(look.hair, 0.75);
     if (look.style === "hijab") {
       const scarf = std(look.hair, 0.9);
-      const cover = part(this.head, new THREE.SphereGeometry(0.113, 26, 18, Math.PI / 2 + 0.82, Math.PI * 2 - 1.64, 0, Math.PI * 0.86), scarf, 0, 0.006, -0.004);
+      const cover = part(head, new THREE.SphereGeometry(0.113, 26, 18, Math.PI / 2 + 0.82, Math.PI * 2 - 1.64, 0, Math.PI * 0.86), scarf, 0, 0.006, -0.004);
       cover.scale.set(0.93, 1.1, 1.03);
       const drape = part(
-        this.head,
+        head,
         lathe([
           [0.075, -0.06],
           [0.11, -0.13],
@@ -286,14 +334,14 @@ export class Person {
       drape.scale.set(1, 1, 0.72);
       return;
     }
-    const cap = part(this.head, new THREE.SphereGeometry(0.108, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.56), hair, 0, 0.014, -0.012);
+    const cap = part(head, new THREE.SphereGeometry(0.108, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.56), hair, 0, 0.014, -0.012);
     cap.scale.set(0.95, 1.08, 1.04);
     cap.rotation.x = -0.38;
     if (look.style === "long") {
-      const back = part(this.head, new THREE.CapsuleGeometry(0.085, 0.17, 4, 12), hair, 0, -0.13, -0.055);
+      const back = part(head, new THREE.CapsuleGeometry(0.085, 0.17, 4, 12), hair, 0, -0.13, -0.055);
       back.scale.set(1.12, 1, 0.5);
     } else if (look.style === "bun") {
-      part(this.head, new THREE.SphereGeometry(0.046, 14, 10), hair, 0, 0.07, -0.1);
+      part(head, new THREE.SphereGeometry(0.046, 14, 10), hair, 0, 0.07, -0.1);
     }
   }
 

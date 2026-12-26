@@ -1,0 +1,391 @@
+/* Perintah di Kantor: bilah bicara, dialog Queen AI, dan kartu aksi. */
+
+.perintah {
+  position: absolute;
+  z-index: 7;
+  left: 50%;
+  bottom: 104px;
+  translate: -50% 16px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: min(440px, calc(100% - 32px));
+  padding: 5px;
+  border-radius: 999px;
+  background: rgba(24, 14, 8, 0.78);
+  box-shadow: 0 10px 30px #1b0e0466;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 0.35s,
+    translate 0.5s var(--halus),
+    bottom 0.5s var(--halus),
+    visibility 0.35s;
+}
+
+.perintah[data-on="true"] {
+  opacity: 1;
+  translate: -50% 0;
+  visibility: visible;
+}
+
+.office-wrap[data-screen="orang"] .perintah {
+  bottom: 22px;
+}
+
+.perintah button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+}
+
+.perintah button:hover:not(:disabled) {
+  background: #ffffff1f;
+}
+
+.perintah button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.perintah svg {
+  width: 19px;
+  height: 19px;
+}
+
+.perintah .perintah-mic,
+.perintah .perintah-mic:hover:not(:disabled) {
+  background: var(--api);
+  color: var(--tinta);
+}
+
+.perintah input {
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  padding: 0 10px;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--krem);
+  font: inherit;
+  font-size: 16px;
+  text-overflow: ellipsis;
+}
+
+.office-wrap .perintah input:focus-visible {
+  outline: 0;
+  box-shadow: none;
+}
+
+.perintah:focus-within {
+  box-shadow:
+    0 0 0 2px var(--api),
+    0 10px 30px #1b0e0466;
+}
+
+.perintah input::placeholder {
+  color: #fffaf1c4;
+}
+
+.perintah.is-dengar .perintah-mic {
+  background: #e2452f;
+  color: #fff;
+  animation: dengar 1.3s ease-out infinite;
+}
+
+@keyframes dengar {
+  from {
+    box-shadow: 0 0 0 0 #e2452fb0;
+  }
+  to {
+    box-shadow: 0 0 0 18px #e2452f00;
+  }
+}
+
+/* ----- dialog ----- */
+
+.dialog {
+  position: absolute;
+  z-index: 7;
+  left: 50%;
+  bottom: 170px;
+  translate: -50% 40px;
+  display: flex;
+  align-items: flex-end;
+  width: min(680px, calc(100% - 32px));
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 0.3s,
+    translate 0.55s cubic-bezier(0.2, 1.25, 0.4, 1),
+    visibility 0.3s;
+}
+
+.dialog[data-on="true"] {
+  opacity: 1;
+  translate: -50% 0;
+  visibility: visible;
+}
+
+.office-wrap[data-screen="orang"] .dialog {
+  bottom: 88px;
+}
+
+.dialog-foto {
+  z-index: 1;
+  flex: none;
+  margin: 0 -22px 16px 0;
+  border-radius: 50%;
+  box-shadow: 0 8px 22px #1b0e0480;
+}
+
+.dialog-isi {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  padding: 18px 48px 18px 38px;
+  border-radius: 18px;
+  background: var(--krem);
+  color: var(--tinta);
+  box-shadow: 0 16px 44px #1b0e0480;
+}
+
+.dialog-nama {
+  position: absolute;
+  top: -14px;
+  left: 30px;
+  padding: 3px 14px;
+  border-radius: 999px;
+  background: var(--api);
+  font: 700 15px/1.4 var(--judul);
+}
+
+.dialog-tutup {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+}
+
+.dialog-tutup:hover {
+  background: #2222250f;
+}
+
+.dialog-tutup svg {
+  width: 18px;
+  height: 18px;
+}
+
+.dialog q {
+  display: block;
+  overflow: hidden;
+  color: #6b5c4c;
+  font-size: 14px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dialog-teks {
+  max-height: min(32vh, 220px);
+  margin-top: 4px;
+  overflow-y: auto;
+  font-size: 16px;
+  line-height: 1.5;
+  white-space: pre-line;
+}
+
+.dialog-teks p {
+  margin: 0;
+}
+
+.dialog-teks .rest {
+  opacity: 0;
+}
+
+.dialog-teks .firefly {
+  display: none;
+}
+
+.dialog-teks.error {
+  color: #b02a18;
+}
+
+.dialog-kerja i {
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  margin-left: 5px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: kerja 1s infinite alternate;
+}
+
+.dialog-kerja i:nth-child(2) {
+  animation-delay: 0.25s;
+}
+
+.dialog-kerja i:nth-child(3) {
+  animation-delay: 0.5s;
+}
+
+@keyframes kerja {
+  from {
+    opacity: 0.2;
+  }
+}
+
+.dialog-pilih {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.dialog-pilih p {
+  flex: 1 0 100%;
+  max-height: 96px;
+  margin: 0;
+  overflow-y: auto;
+  font-size: 14px;
+  white-space: pre-line;
+}
+
+.dialog-pilih button {
+  min-height: 40px;
+  padding: 0 18px;
+  border-radius: 999px;
+  background: #2222251a;
+  font-weight: 600;
+}
+
+.dialog-pilih .ya {
+  background: var(--tinta);
+  color: var(--krem);
+}
+
+.dialog-owner {
+  display: inline-block;
+  margin-top: 10px;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+/* ----- kartu aksi ----- */
+
+.aksi {
+  position: absolute;
+  z-index: 8;
+  top: calc(var(--atas) + 62px);
+  right: var(--kiri);
+  display: grid;
+  gap: 10px;
+  width: min(320px, calc(100% - 32px));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  pointer-events: none;
+}
+
+.aksi li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 16px 11px 12px;
+  border-radius: 14px;
+  background: var(--krem);
+  color: var(--tinta);
+  box-shadow: 0 12px 32px #1b0e0480;
+  animation:
+    geser 0.6s cubic-bezier(0.2, 1.25, 0.4, 1) both,
+    pergi 0.45s 6.5s ease-in forwards;
+}
+
+.aksi-ikon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: #2e8f5e;
+  color: #fff;
+}
+
+.aksi .menunggu .aksi-ikon {
+  background: var(--api);
+  color: var(--tinta);
+}
+
+.aksi .gagal .aksi-ikon {
+  background: #c8321f;
+}
+
+.aksi svg {
+  width: 19px;
+  height: 19px;
+}
+
+.aksi small {
+  display: block;
+  color: #6b5c4c;
+  font-size: 13px;
+}
+
+.aksi b {
+  font-size: 15px;
+  line-height: 1.3;
+}
+
+@keyframes geser {
+  from {
+    opacity: 0;
+    translate: 110% 0;
+  }
+}
+
+@keyframes pergi {
+  to {
+    opacity: 0;
+    translate: 60% 0;
+  }
+}
+
+/* kartu aksi menggeser panel aktivitas ke bawah supaya tidak bertumpuk */
+.office-wrap:has(.aksi li) .office-feed {
+  opacity: 0;
+}
+
+.office-wrap[data-screen="orang"] .cinema-text {
+  bottom: 92px;
+}
+
+@media (max-width: 767px) {
+  .dialog-foto {
+    display: none;
+  }
+
+  .dialog-isi {
+    padding: 20px 44px 16px 18px;
+  }
+
+  .dialog-nama {
+    left: 14px;
+  }
+
+  .aksi {
+    right: 16px;
+  }
+
+  .office-wrap .office-feed {
+    bottom: 162px;
+  }
+}

@@ -63,6 +63,10 @@ export class OfficeEngine {
   onIris?: (closed: boolean) => void;
 
   private office: OfficeHandles;
+  /** cahaya pengisi lembut dari arah kamera saat mengikuti orang, supaya wajah tidak gelap */
+  private fill = new THREE.PointLight("#FFE6CC", 0, 6, 1.4);
+  /** arah kamera yang menjaga wajah tetap terlihat */
+  private front: { heading: number; azim: number; turning?: boolean; moving?: boolean } | null = null;
   private hemi = new THREE.HemisphereLight("#ffffff", "#bfb6a8", 1);
   private sun = new THREE.DirectionalLight("#fff6ea", 2.5);
   private fx: Record<FxKind, number> = { wa: 0, printer: 0, queen: 0, owner: 0 };
@@ -136,7 +140,7 @@ export class OfficeEngine {
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.04;
     this.sun.shadow.radius = 3;
-    this.scene.add(this.sun, this.sun.target);
+    this.scene.add(this.sun, this.sun.target, this.fill);
 
     this.office = buildOffice(this.scene);
     this.mergeStatic();
@@ -148,7 +152,7 @@ export class OfficeEngine {
     const ct = this.controls;
     ct.enableDamping = true;
     ct.dampingFactor = 0.08;
-    ct.minDistance = 3.5;
+    ct.minDistance = 1.3;
     ct.maxDistance = 90;
     ct.minPolarAngle = 0.12;
     ct.maxPolarAngle = 1.5;
@@ -158,6 +162,7 @@ export class OfficeEngine {
     ct.addEventListener("start", () => {
       this.userMoved = true;
       this.drift = false;
+      this.front = null;
       if (this.tween && !this.tween.follow) this.tween = null;
       if (this.tween?.follow) this.tween = null;
     });
@@ -262,6 +267,33 @@ export class OfficeEngine {
     this.drift = false;
   }
 
+  /** Tinggi bidikan kamera: dada ke atas, supaya wajah terlihat. */
+  private aimY(p: Person) {
+    return p.seated ? 1.14 : 1.4;
+  }
+
+  /** Arah kamera dari depan wajah, agak menyamping, dan tidak terhalang layar atau dinding. */
+  private faceAzim(p: Person, dist: number) {
+    const from = p.root.position.clone().setY(this.aimY(p) + 0.12);
+    const statics = this.scene.children.filter((o) => o.visible && !(o instanceof THREE.Sprite) && ![...this.people.values()].some((q) => q.root === o));
+    const ray = new THREE.Raycaster();
+    ray.camera = this.camera;
+    ray.far = dist;
+    const sides = p.targetHeading > 0 ? [-1, 1] : [1, -1];
+    for (const off of [0.8, 1.05, 0.55, 1.35, 0.3])
+      for (const s of sides) {
+        const a = p.targetHeading + off * s;
+        const dir = new THREE.Vector3(Math.sin(1.42) * Math.sin(a), Math.cos(1.42), Math.sin(1.42) * Math.cos(a));
+        // tiga garis pandang (kiri, tengah, kanan wajah) supaya daun tipis pun ketahuan
+        const clear = [0, 0.13, -0.13].every((w) => {
+          ray.set(new THREE.Vector3(from.x + Math.cos(a) * w, from.y, from.z - Math.sin(a) * w), dir);
+          return !ray.intersectObjects(statics, true).some((h) => (h.object as THREE.Mesh).isMesh);
+        });
+        if (clear) return a;
+      }
+    return p.targetHeading + 0.8 * sides[0]!;
+  }
+
   focus(key: string) {
     const p = this.people.get(key);
     if (!p) return;
@@ -269,10 +301,31 @@ export class OfficeEngine {
     this.focusKey = key;
     this.shot = "person";
     this.controls.enabled = true;
-    // dari sisi selatan supaya tidak terhalang dinding utara, sebisanya dari depan wajah
-    const h = Math.atan2(Math.sin(p.targetHeading), Math.cos(p.targetHeading));
-    const azim = Math.abs(h) > 2.2 ? (h < 0 ? -0.75 : 0.75) : THREE.MathUtils.clamp(h * 0.75, -1.05, 1.05);
-    this.place(p.root.position.clone().setY(1.05), 1.14, azim, this.camera.aspect < 0.95 ? 6.6 : 5.2);
+    const dist = this.camera.aspect < 0.95 ? 2.7 : 2.05;
+    const azim = this.faceAzim(p, dist);
+    this.place(p.root.position.clone().setY(this.aimY(p)), 1.42, azim, dist);
+    this.front = { heading: p.targetHeading, azim };
+  }
+
+  /** Saat orangnya berbalik, kamera memutar pelan supaya wajahnya tetap terlihat (berhenti bila pengguna menggeser kamera). */
+  private keepFront(p: Person, dt: number) {
+    const f = this.front;
+    if (!f || this.calm || this.paused) return;
+    const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+    const off = this.tmp2.copy(this.camera.position).sub(this.controls.target);
+    // dihitung ulang saat berbalik, dan sekali lagi saat berhenti berjalan
+    const stopped = f.moving && !p.moving;
+    f.moving = p.moving;
+    if (stopped || Math.abs(wrap(p.targetHeading - f.heading)) > 0.6) {
+      f.heading = p.targetHeading;
+      f.azim = this.faceAzim(p, off.length());
+      f.turning = true;
+    }
+    if (!f.turning) return;
+    const diff = wrap(f.azim - Math.atan2(off.x, off.z));
+    if (Math.abs(diff) < 0.03) f.turning = false;
+    off.applyAxisAngle(THREE.Object3D.DEFAULT_UP, diff * (1 - Math.exp(-dt * 1.8)));
+    this.camera.position.copy(this.controls.target).add(off);
   }
 
   focusRoom(id: Exclude<RoomId, "koridor">) {
@@ -488,7 +541,7 @@ export class OfficeEngine {
       if (tw.follow && this.focusKey) {
         const p = this.people.get(this.focusKey);
         if (p) {
-          const delta = this.tmp.copy(p.root.position).setY(0.95).sub(tw.toTarget);
+          const delta = this.tmp.copy(p.root.position).setY(this.aimY(p)).sub(tw.toTarget);
           tw.toTarget.add(delta);
           tw.toPos.add(delta);
         }
@@ -499,8 +552,8 @@ export class OfficeEngine {
     } else if (this.focusKey) {
       const p = this.people.get(this.focusKey);
       if (p) {
-        const want = this.tmp.copy(p.root.position).setY(0.95);
-        const k = 1 - Math.exp(-dt * 5);
+        const want = this.tmp.copy(p.root.position).setY(this.aimY(p));
+        const k = 1 - Math.exp(-dt * 9);
         const dx = (want.x - ct.target.x) * k;
         const dy = (want.y - ct.target.y) * k;
         const dz = (want.z - ct.target.z) * k;
@@ -510,8 +563,13 @@ export class OfficeEngine {
         this.camera.position.x += dx;
         this.camera.position.y += dy;
         this.camera.position.z += dz;
+        this.keepFront(p, dt);
       }
     }
+    const lit = this.shot === "person" ? 1.5 : 0;
+    this.fill.intensity += (lit - this.fill.intensity) * (1 - Math.exp(-dt * 6));
+    this.fill.position.copy(this.camera.position).setY(this.camera.position.y + 0.35);
+
     // gerak kamera pelan seperti dipegang tangan
     if (this.drift && !this.paused) {
       const a = 0.012 * Math.cos(this.clock * 0.22) * dt * (this.shot === "intro" ? 1.5 : 3);

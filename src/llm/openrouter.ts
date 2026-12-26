@@ -19,13 +19,16 @@ export class LlmError extends Error {
   readonly status: number;
   readonly retryable: boolean;
   readonly retryAfterMs?: number;
+  /** Lama model ini kena limit menurut layanannya (tidak dipotong). */
+  readonly limitedMs?: number;
 
-  constructor(message: string, o: { status: number; retryable: boolean; retryAfterMs?: number }) {
+  constructor(message: string, o: { status: number; retryable: boolean; retryAfterMs?: number; limitedMs?: number }) {
     super(message);
     this.name = "LlmError";
     this.status = o.status;
     this.retryable = o.retryable;
     this.retryAfterMs = o.retryAfterMs;
+    this.limitedMs = o.limitedMs;
   }
 }
 
@@ -52,6 +55,7 @@ export interface OpenRouterOptions {
   maxTokensCap?: number;
   fetchImpl?: typeof fetch;
   sleep?: (ms: number) => Promise<void>;
+  now?: () => number;
   onFallback?: (info: FallbackInfo) => void;
 }
 
@@ -65,9 +69,9 @@ export function rotate<T>(list: T[], n: number): T[] {
 function parseRetryAfter(v: string | null): number | undefined {
   if (!v) return undefined;
   const secs = Number(v);
-  if (Number.isFinite(secs)) return Math.min(secs * 1000, 30_000);
+  if (Number.isFinite(secs)) return Math.max(0, secs * 1000);
   const at = Date.parse(v);
-  return Number.isFinite(at) ? Math.max(0, Math.min(at - Date.now(), 30_000)) : undefined;
+  return Number.isFinite(at) ? Math.max(0, at - Date.now()) : undefined;
 }
 
 /** "You requested up to 8000 tokens, but can only afford 5333" -> 5333 */
@@ -88,6 +92,8 @@ function explain(status: number, message: string, openRouter: boolean, label: st
 export class OpenRouterClient implements LlmClient {
   readonly #o: Required<Omit<OpenRouterOptions, "onFallback" | "appUrl" | "appName" | "maxTokensCap">> &
     Pick<OpenRouterOptions, "onFallback" | "appUrl" | "appName" | "maxTokensCap">;
+  /** Model yang sedang kena limit -> kapan boleh dicoba lagi. Hanya untuk layanan yang limitnya per model. */
+  readonly #limited = new Map<string, number>();
 
   constructor(o: OpenRouterOptions) {
     if (!o.apiKey) throw new Error("OPENROUTER_API_KEY belum diisi");
@@ -102,6 +108,7 @@ export class OpenRouterClient implements LlmClient {
       maxTokensCap: o.maxTokensCap,
       fetchImpl: o.fetchImpl ?? ((input, init) => fetch(input, init)),
       sleep: o.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms))),
+      now: o.now ?? Date.now,
       appName: o.appName,
       appUrl: o.appUrl,
       onFallback: o.onFallback,
@@ -110,11 +117,15 @@ export class OpenRouterClient implements LlmClient {
 
   async chat(req: ChatRequest): Promise<ChatResult> {
     if (req.chain.length === 0) throw new Error("Daftar model kosong (cek MODELS_* di .env)");
+    // Lewati model yang limitnya belum pulih supaya tidak membuang percobaan.
+    const models = this.#o.openRouter ? req.chain : req.chain.filter((m) => (this.#limited.get(m) ?? 0) <= this.#o.now());
+    if (models.length === 0) throw new LlmError(`${this.#o.label}: semua model sedang kena limit`, { status: 429, retryable: true });
+    const attempts = Math.max(1, this.#o.maxAttempts - (req.chain.length - models.length));
     let last: LlmError | undefined;
     let cur = req;
     let shrunk = false;
-    for (let attempt = 0; attempt < this.#o.maxAttempts; attempt++) {
-      const chain = rotate(req.chain, attempt);
+    for (let attempt = 0; attempt < attempts; attempt++) {
+      const chain = rotate(models, attempt);
       try {
         return await this.#once(chain, cur);
       } catch (e) {
@@ -130,10 +141,11 @@ export class OpenRouterClient implements LlmClient {
           attempt--;
           continue;
         }
+        if (!this.#o.openRouter && err.status === 429 && err.limitedMs) this.#limited.set(chain[0]!, this.#o.now() + err.limitedMs);
         if (!err.retryable) throw err;
         last = err;
-        if (attempt + 1 < this.#o.maxAttempts) {
-          this.#o.onFallback?.({ attempt, error: err, nextChain: rotate(req.chain, attempt + 1) });
+        if (attempt + 1 < attempts) {
+          this.#o.onFallback?.({ attempt, error: err, nextChain: rotate(models, attempt + 1) });
           await this.#o.sleep(err.retryAfterMs ?? Math.min(500 * 2 ** attempt, 8_000));
         }
       }
@@ -177,11 +189,13 @@ export class OpenRouterClient implements LlmClient {
       // Error saat generasi bisa datang dengan HTTP 200 + objek error di body.
       const status = res.ok ? Number(apiErr?.code) || 502 : res.status;
       const message = String(apiErr?.message ?? `HTTP ${res.status}`);
+      const wait = parseRetryAfter(res.headers.get("retry-after"));
       throw new LlmError(explain(status, message, this.#o.openRouter, this.#o.label), {
         status,
         // tool_use_failed: model salah menulis panggilan alat; model lain biasanya berhasil
         retryable: RETRYABLE.has(status) || res.ok || apiErr?.code === "tool_use_failed",
-        retryAfterMs: parseRetryAfter(res.headers.get("retry-after")),
+        retryAfterMs: wait === undefined ? undefined : Math.min(wait, 30_000),
+        limitedMs: wait,
       });
     }
 

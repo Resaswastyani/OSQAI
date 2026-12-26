@@ -29,16 +29,17 @@ export function LoginOffice() {
         const e = await OfficeEngine.create(host.current);
         if (cancelled) return e.dispose();
         eng = e;
+        const used = new Set<string>();
         for (const s of SEATS) {
           if (!s.role) continue;
-          const p = e.addPerson(s.id, lookFor(s.id, s.role, s.role === "marketing"));
+          const p = e.addPerson(s.id, lookFor(s.id, s.role, s.role === "marketing", "", used));
           const w = toWorld(s.x, s.y);
           p.place(w.x, w.z);
           p.heading = p.targetHeading = faceAngle(s.face);
           p.seated = p.typing = true;
         }
         const walkers: Walker[] = (["sales", "ppic", "hr", "purchasing"] as const).map((role, i) => {
-          const p = e.addPerson(`jalan-${i}`, lookFor(`jalan-${i}`, role, i === 2));
+          const p = e.addPerson(`jalan-${i}`, lookFor(`jalan-${i}`, role, i === 2, "", used));
           p.carry = ([null, "doc", null, "box"] as const)[i]!;
           p.moving = true;
           return { p, x: 220 + i * 340, y: CORR_Y + (i % 2 ? 20 : -20), dir: i % 2 ? -1 : 1, speed: 52 + i * 5 };
