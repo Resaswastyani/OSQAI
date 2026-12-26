@@ -14,16 +14,16 @@ export function demoPassword(): string {
 }
 
 export const DEMO_USERS: { name: string; email: string; role: Role; phone: string }[] = [
-  { name: "Budi Santoso", email: "owner@demo.qdai", role: "owner", phone: "628000000001" },
-  { name: "Lina Kartika", email: "manager@demo.qdai", role: "manager", phone: "628000000002" },
-  { name: "Sari Wulandari", email: "purchasing@demo.qdai", role: "purchasing", phone: "628000000003" },
-  { name: "Joko Prasetyo", email: "ppic@demo.qdai", role: "ppic", phone: "628000000004" },
-  { name: "Andi Nugroho", email: "gudang@demo.qdai", role: "inventory", phone: "628000000005" },
-  { name: "Dewi Lestari", email: "sales@demo.qdai", role: "sales", phone: "628000000006" },
-  { name: "Rudi Hartono", email: "marketing@demo.qdai", role: "marketing", phone: "628000000007" },
-  { name: "Nina Amalia", email: "digital@demo.qdai", role: "digital_marketing", phone: "628000000008" },
-  { name: "Rina Marlina", email: "finance@demo.qdai", role: "finance", phone: "628000000009" },
-  { name: "Tono Wijaya", email: "hr@demo.qdai", role: "hr", phone: "628000000010" },
+  { name: "Adhyaksa Wirabumi", email: "owner@demo.qdai", role: "owner", phone: "628000000001" },
+  { name: "Kinanthi Larasati", email: "manager@demo.qdai", role: "manager", phone: "628000000002" },
+  { name: "Saskia Maheswari", email: "purchasing@demo.qdai", role: "purchasing", phone: "628000000003" },
+  { name: "Jagadhita Wiratama", email: "ppic@demo.qdai", role: "ppic", phone: "628000000004" },
+  { name: "Arkana Bagaskara", email: "gudang@demo.qdai", role: "inventory", phone: "628000000005" },
+  { name: "Davina Prameswari", email: "sales@demo.qdai", role: "sales", phone: "628000000006" },
+  { name: "Raksaka Danendra", email: "marketing@demo.qdai", role: "marketing", phone: "628000000007" },
+  { name: "Nayaka Anindita", email: "digital@demo.qdai", role: "digital_marketing", phone: "628000000008" },
+  { name: "Radmila Cahyaningrum", email: "finance@demo.qdai", role: "finance", phone: "628000000009" },
+  { name: "Tirta Abhinaya", email: "hr@demo.qdai", role: "hr", phone: "628000000010" },
 ];
 
 export async function seedDemo(q: Queryable, password?: string) {
@@ -52,8 +52,8 @@ insert into products (sku, name, unit, price, cost, stock, min_stock, supplier_i
 
 insert into customers (id, name, phone, email, company, stage, created_at) values
   ('CUS-DEMO-01', 'Toko Seragam Sinar', '628000000201', 'admin@sinar.example', 'Toko Seragam Sinar', 'pelanggan', now() - interval '90 days'),
-  ('CUS-DEMO-02', 'Ratna Sari', '628000000202', 'ratna@konveksi.example', 'Konveksi Ratna', 'pelanggan', now() - interval '40 days'),
-  ('CUS-DEMO-03', 'Fajar Ramadhan', '628000000203', null, null, 'lead', now() - interval '3 days'),
+  ('CUS-DEMO-02', 'Galuh Candrakirana', '628000000202', 'galuh@konveksi.example', 'Konveksi Galuh', 'pelanggan', now() - interval '40 days'),
+  ('CUS-DEMO-03', 'Elang Samudra', '628000000203', null, null, 'lead', now() - interval '3 days'),
   ('CUS-DEMO-04', 'Yayasan Pendidikan Cendekia', '628000000204', 'tu@cendekia.example', 'Yayasan Cendekia', 'prospek', now() - interval '12 days');
 
 insert into orders (id, customer_id, status, total, created_at) values
@@ -80,11 +80,11 @@ insert into work_orders (id, sku, qty, start_date, status) values
 insert into conversations (customer_id, mode) values ('CUS-DEMO-03', 'ai'), ('CUS-DEMO-02', 'human');
 insert into messages (customer_id, sender, text, created_at) values
   ('CUS-DEMO-03', 'customer', 'Halo kak, kaos polo navy ukuran L ready?', now() - interval '50 minutes'),
-  ('CUS-DEMO-03', 'ai', 'Halo Kak Fajar, kaos polo navy L tersedia dengan harga Rp95.000/pcs. Mau pesan berapa pcs?', now() - interval '49 minutes'),
+  ('CUS-DEMO-03', 'ai', 'Halo Kak Elang, kaos polo navy L tersedia dengan harga Rp95.000/pcs. Mau pesan berapa pcs?', now() - interval '49 minutes'),
   ('CUS-DEMO-03', 'customer', 'Kalau ambil 5 kodi bisa harga grosir?', now() - interval '45 minutes'),
   ('CUS-DEMO-03', 'ai', 'Untuk harga grosir 5 kodi saya teruskan ke tim sales ya Kak, nanti dihubungi hari ini.', now() - interval '44 minutes'),
   ('CUS-DEMO-02', 'customer', 'Kain yang kemarin ada yang cacat 2 roll, gimana ini?', now() - interval '20 minutes'),
-  ('CUS-DEMO-02', 'ai', 'Mohon maaf atas kendalanya, Bu Ratna. Saya hubungkan ke admin kami sekarang.', now() - interval '19 minutes');
+  ('CUS-DEMO-02', 'ai', 'Mohon maaf atas kendalanya, Bu Galuh. Saya hubungkan ke admin kami sekarang.', now() - interval '19 minutes');
 update customers set last_inbound_at = now() - interval '20 minutes' where id = 'CUS-DEMO-02';
 update customers set last_inbound_at = now() - interval '45 minutes' where id = 'CUS-DEMO-03';
 

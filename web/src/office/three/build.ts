@@ -1,51 +1,122 @@
 // Bangunan dan perabot kantor 3D. Satuan meter; denah dari layout.ts (50 satuan = 1 m).
 import * as THREE from "three";
 import { CORR_BOTTOM, CORR_TOP, MEETING, PANTRY_SEATS, PANTRY_TABLE, ROOMS, S, SEATS, SPOTS, toWorld, type Face, type FloorKind, type Seat } from "../layout.ts";
-import { carpetTexture, chatWallTexture, concreteTexture, labelTexture, screenTexture, skyTexture, tileTexture, woodTexture, type ScreenKind } from "./textures.ts";
+import { carpetTexture, chatWallTexture, concreteTexture, labelTexture, screenTexture, tileTexture, woodTexture, type ScreenKind } from "./textures.ts";
 
 export const WALL_H = 1.1;
 const NORTH_H = 2.9;
+
+/** Waktu angin, dipakai bersama oleh semua daun. */
+export const WIND = { value: 0 };
+
+/** Derau halus yang bisa diulang; dibaca dari tekstur supaya ringan di GPU laptop. */
+function noiseTexture() {
+  const N = 256;
+  const out = new Uint8Array(N * N * 4);
+  let s = 9;
+  const rnd = () => ((s = (s * 1664525 + 1013904223) >>> 0), s / 4294967296);
+  const layer = (cells: number) => {
+    const g = Float32Array.from({ length: cells * cells }, rnd);
+    return (x: number, y: number) => {
+      const fx = (x / N) * cells;
+      const fy = (y / N) * cells;
+      const a = Math.floor(fx);
+      const c = Math.floor(fy);
+      const u = (fx - a) ** 2 * (3 - 2 * (fx - a));
+      const v = (fy - c) ** 2 * (3 - 2 * (fy - c));
+      const at = (p: number, q: number) => g[(q % cells) * cells + (p % cells)]!;
+      return (at(a, c) * (1 - u) + at(a + 1, c) * u) * (1 - v) + (at(a, c + 1) * (1 - u) + at(a + 1, c + 1) * u) * v;
+    };
+  };
+  const [l1, l2, l3] = [layer(8), layer(32), layer(128)];
+  for (let y = 0; y < N; y++)
+    for (let x = 0; x < N; x++) out.set([255 * (l1!(x, y) * 0.6 + l2!(x, y) * 0.4), 255 * l3!(x, y), 0, 255], (y * N + x) * 4);
+  const t = new THREE.DataTexture(out, N, N);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.magFilter = THREE.LinearFilter;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.generateMipmaps = true;
+  t.needsUpdate = true;
+  return t;
+}
+const HAND = { value: noiseTexture() };
+
+function handmadeCompile(s: THREE.WebGLProgramParametersWithUniforms) {
+  s.uniforms.uHand = HAND;
+  s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vHand;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvHand = position;");
+  s.fragmentShader = s.fragmentShader
+    .replace("#include <common>", "#include <common>\nvarying vec3 vHand; uniform sampler2D uHand;")
+    .replace(
+      "#include <color_fragment>",
+      `#include <color_fragment>
+      vec2 hUv = vHand.xz * 0.27 + vHand.y * vec2(0.23, 0.31);
+      float hA = texture2D(uHand, hUv).r;
+      float hB = texture2D(uHand, hUv * 1.7).g;
+      diffuseColor.rgb *= 0.88 + 0.22 * hA + (hB - 0.5) * 0.18;`,
+    )
+    .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor = clamp(roughnessFactor + (hA - 0.5) * 0.3, 0.05, 1.0);");
+}
+
+/** Permukaan seperti buatan tangan: belang halus, butiran, dan kilap yang tidak rata. */
+export function handmade<T extends THREE.MeshStandardMaterial>(m: T): T {
+  m.onBeforeCompile = handmadeCompile;
+  return m;
+}
+
+/** Bilah daun melengkung. bend: seberapa jauh merunduk. */
+export function leafGeometry(len: number, width: number, bend: number) {
+  const g = new THREE.PlaneGeometry(1, 1, 4, 8);
+  const p = g.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < p.count; i++) {
+    const t = p.getY(i) + 0.5;
+    const x = p.getX(i) * 2;
+    const w = width * Math.sin(Math.PI * Math.min(1, t * 0.93 + 0.07)) ** 0.75;
+    const a = t * bend + 0.12;
+    p.setXYZ(i, (x * w) / 2, len * t * Math.cos(a * 0.85) + Math.abs(x) * w * 0.18, len * t * Math.sin(a));
+  }
+  g.computeVertexNormals();
+  return g;
+}
 
 const matCache = new Map<string, THREE.MeshStandardMaterial>();
 export function std(color: string, roughness = 0.7, metalness = 0, extra: THREE.MeshStandardMaterialParameters = {}) {
   const key = `${color}|${roughness}|${metalness}|${JSON.stringify(extra)}`;
   let m = matCache.get(key);
   if (!m) {
-    m = new THREE.MeshStandardMaterial({ color, roughness, metalness, ...extra });
+    m = handmade(new THREE.MeshStandardMaterial({ color, roughness, metalness, ...extra }));
     matCache.set(key, m);
   }
   return m;
 }
 
 const M = {
-  wall: () => std("#EFEDE8", 0.92),
-  cap: () => std("#2A2B30", 0.8),
-  white: () => std("#F3F1EC", 0.55),
-  oak: () => std("#CDAE86", 0.5),
-  walnut: () => std("#5E412C", 0.42),
-  charcoal: () => std("#2C2E33", 0.65),
+  wall: () => std("#F0E3C8", 0.92),
+  cap: () => std("#6B3F28", 0.8),
+  white: () => std("#F5E9D2", 0.55),
+  oak: () => std("#C99556", 0.5),
+  walnut: () => std("#6A4022", 0.42),
+  charcoal: () => std("#3A2E27", 0.65),
   black: () => std("#17181B", 0.4),
   alu: () => std("#B9BDC2", 0.32, 0.75),
   steel: () => std("#D4D6D9", 0.28, 0.8),
-  mesh: () => std("#34363C", 0.9),
+  mesh: () => std("#3D3A38", 0.9),
   leather: () => std("#3B2A20", 0.45),
   fabric: () => std("#6E7C7D", 0.95),
-  fabricWarm: () => std("#B9A88E", 0.95),
+  fabricWarm: () => std("#C8763F", 0.95),
   stone: () => std("#E4E1DA", 0.35),
-  pot: () => std("#D9D3C7", 0.75),
-  potDark: () => std("#3A3B40", 0.7),
+  pot: () => std("#B9653D", 0.8),
+  potDark: () => std("#8A4A2E", 0.8),
   soil: () => std("#3B2E22", 1),
   paper: () => std("#FAFAF7", 0.9),
   glass: () => std("#D6E7EE", 0.05, 0, { transparent: true, opacity: 0.22, depthWrite: false }),
 };
 
-const LEAVES = ["#4E7A44", "#5F8C4C", "#46703F", "#6A9656"];
+const LEAVES = ["#5C8C2E", "#74A336", "#4A7A2C", "#8DB43E"];
 const BOXES = ["#C39A66", "#B78D5C", "#D0A874", "#BE9561"];
 
 export interface OfficeHandles {
   screens: THREE.MeshBasicMaterial[];
   waScreen: THREE.MeshBasicMaterial;
-  sky: THREE.MeshBasicMaterial;
   paper: THREE.Mesh;
   printerLed: THREE.MeshStandardMaterial;
   core: THREE.Group;
@@ -55,7 +126,7 @@ export interface OfficeHandles {
   leds: THREE.MeshStandardMaterial[];
   ownerRing: THREE.Mesh;
   waRing: THREE.Mesh;
-  setSky(mode: "day" | "dusk" | "night"): void;
+  lampShade: THREE.MeshStandardMaterial;
 }
 
 // ---------- helper ----------
@@ -145,13 +216,12 @@ function plant(parent: THREE.Object3D, x: number, y: number, s = 1, dark = false
   const g = placed(parent, x, y);
   cyl(g, 0.2 * s, 0.15 * s, 0.38 * s, dark ? M.potDark() : M.pot(), 0, 0.19 * s, 0, 18);
   cyl(g, 0.185 * s, 0.185 * s, 0.01, M.soil(), 0, 0.375 * s, 0, 16, false);
-  const n = 6 + Math.round(s * 2);
+  const n = 11 + Math.round(s * 4);
   for (let i = 0; i < n; i++) {
     const a = i * 2.4;
-    const r = (0.08 + (i % 3) * 0.06) * s;
-    const leaf = mesh(new THREE.IcosahedronGeometry((0.17 + (i % 2) * 0.07) * s, 1), std(LEAVES[i % LEAVES.length]!, 0.8), true, false);
-    leaf.position.set(Math.cos(a) * r, (0.55 + (i / n) * 0.65) * s, Math.sin(a) * r);
-    leaf.scale.set(1, 1.15, 1);
+    const leaf = mesh(leafGeometry((0.72 + (i % 4) * 0.13) * s, 0.2 * s, 0.35 + ((i * 7) % 5) * 0.2), std(LEAVES[i % LEAVES.length]!, 0.5, 0, { side: THREE.DoubleSide }), true, true);
+    leaf.position.set(Math.sin(a) * 0.06 * s, 0.36 * s, Math.cos(a) * 0.06 * s);
+    leaf.rotation.y = a;
     g.add(leaf);
   }
   return g;
@@ -215,22 +285,24 @@ function desk(parent: THREE.Object3D, seat: Seat, screen: ScreenKind, screens: T
   return g;
 }
 
-function floorFor(kind: FloorKind, wM: number, hM: number): THREE.Material {
+const floorFor = (kind: FloorKind, wM: number, hM: number) => handmade(floorBase(kind, wM, hM));
+
+function floorBase(kind: FloorKind, wM: number, hM: number): THREE.MeshStandardMaterial {
   switch (kind) {
     case "wood":
       return new THREE.MeshStandardMaterial({ map: woodTexture([wM / 1.2, hM / 1.2]), roughness: 0.55 });
     case "carpet":
-      return new THREE.MeshStandardMaterial({ map: carpetTexture("#8F8B84", [wM, hM]), roughness: 1 });
+      return new THREE.MeshStandardMaterial({ map: carpetTexture("#A68A63", [wM, hM]), roughness: 1 });
     case "carpetCool":
-      return new THREE.MeshStandardMaterial({ map: carpetTexture("#7F8890", [wM, hM], 9), roughness: 1 });
+      return new THREE.MeshStandardMaterial({ map: carpetTexture("#6F8078", [wM, hM], 9), roughness: 1 });
     case "tile":
       return new THREE.MeshStandardMaterial({ map: tileTexture([wM / 1.2, hM / 1.2]), roughness: 0.3 });
     case "vinyl":
-      return new THREE.MeshStandardMaterial({ map: concreteTexture("#D8D5CE", [wM / 4, hM / 4], 21), roughness: 0.6 });
+      return new THREE.MeshStandardMaterial({ map: concreteTexture("#D3BE98", [wM / 4, hM / 4], 21), roughness: 0.6 });
     case "epoxy":
       return new THREE.MeshStandardMaterial({ color: "#2C2C33", roughness: 0.22, metalness: 0.3 });
     case "concrete":
-      return new THREE.MeshStandardMaterial({ map: concreteTexture("#B9B6AE", [wM / 4, hM / 4], 5), roughness: 0.75 });
+      return new THREE.MeshStandardMaterial({ map: concreteTexture("#B8A587", [wM / 4, hM / 4], 5), roughness: 0.75 });
   }
 }
 
@@ -288,16 +360,12 @@ export function buildOffice(scene: THREE.Scene): OfficeHandles {
   const root = new THREE.Group();
   scene.add(root);
   const screens: THREE.MeshBasicMaterial[] = [];
+  const lampShade = std("#EFE7D8", 0.9, 0, { emissive: "#FFC980", emissiveIntensity: 0.25 });
 
   // dasar bangunan dan bayangan di "meja maket"
   const base = W(10, 10);
   const baseEnd = W(1590, 890);
-  box(root, baseEnd.x - base.x, 0.3, baseEnd.z - base.z, std("#2B2C31", 0.85), 0, -0.15, 0, false).receiveShadow = true;
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(160, 160), new THREE.ShadowMaterial({ opacity: 0.16 }));
-  ground.rotation.x = -Math.PI / 2;
-  ground.position.y = -0.3;
-  ground.receiveShadow = true;
-  root.add(ground);
+  box(root, baseEnd.x - base.x, 0.3, baseEnd.z - base.z, std("#6B4A33", 0.85), 0, -0.15, 0, false).receiveShadow = true;
 
   // lantai
   for (const r of ROOMS) {
@@ -311,7 +379,7 @@ export function buildOffice(scene: THREE.Scene): OfficeHandles {
   }
   const corr = mesh(
     new THREE.PlaneGeometry(m(1560), m(CORR_BOTTOM - CORR_TOP)),
-    new THREE.MeshStandardMaterial({ map: concreteTexture("#DAD7D0", [m(1560) / 4, 0.4], 2), roughness: 0.38, metalness: 0.05 }),
+    new THREE.MeshStandardMaterial({ map: concreteTexture("#DCC7A0", [m(1560) / 4, 0.4], 2), roughness: 0.38, metalness: 0.05 }),
     false,
     true,
   );
@@ -325,7 +393,6 @@ export function buildOffice(scene: THREE.Scene): OfficeHandles {
   wall(root, 20, 20, 20, 880, 0.22, WALL_H);
   wall(root, 1580, 20, 1580, 880, 0.22, WALL_H);
 
-  const skyMat = new THREE.MeshBasicMaterial({ map: skyTexture("day"), toneMapped: false });
   const nz = W(0, 20).z;
   const wallMat = M.wall();
   const north = new THREE.Group();
@@ -350,7 +417,7 @@ export function buildOffice(scene: THREE.Scene): OfficeHandles {
   }
   for (const [wa, wb] of windows) {
     if (wa > cursor) box(north, wa - cursor, 1.6, 0.22, wallMat, (cursor + wa) / 2, 1.65, nz);
-    const glass = new THREE.Mesh(new THREE.PlaneGeometry(wb - wa, 1.6), skyMat);
+    const glass = new THREE.Mesh(new THREE.PlaneGeometry(wb - wa, 1.6), M.glass());
     glass.position.set((wa + wb) / 2, 1.65, nz);
     north.add(glass);
     box(north, wb - wa + 0.06, 0.04, 0.3, M.stone(), (wa + wb) / 2, 0.87, nz + 0.04, false);
@@ -419,14 +486,14 @@ export function buildOffice(scene: THREE.Scene): OfficeHandles {
     const lp = W(40, 238);
     cyl(root, 0.14, 0.16, 0.02, M.black(), lp.x, 0.01, lp.z, 20, false);
     cyl(root, 0.012, 0.012, 1.5, M.black(), lp.x, 0.76, lp.z, 8);
-    cyl(root, 0.17, 0.21, 0.28, std("#EFE7D8", 0.9, 0, { emissive: "#FFE2B0", emissiveIntensity: 0.25 }), lp.x, 1.55, lp.z, 24);
+    cyl(root, 0.17, 0.21, 0.28, lampShade, lp.x, 1.55, lp.z, 24);
     // sofa dan meja tamu
     const sofa = placed(root, 52, 310, "e");
     box(sofa, 1.9, 0.42, 0.85, M.fabricWarm(), 0, 0.21, 0);
     box(sofa, 1.9, 0.45, 0.2, M.fabricWarm(), 0, 0.6, 0.33);
     for (const sx of [-1, 1]) box(sofa, 0.18, 0.62, 0.85, M.fabricWarm(), sx * 0.86, 0.31, 0);
-    for (const sx of [-0.45, 0.45]) box(sofa, 0.82, 0.12, 0.62, std("#C8B89E", 0.95), sx, 0.47, -0.05);
-    const rug = mesh(new THREE.PlaneGeometry(2.6, 1.9), std("#CFC6B6", 1), false, true);
+    for (const sx of [-0.45, 0.45]) box(sofa, 0.82, 0.12, 0.62, std("#D98A4C", 0.95), sx, 0.47, -0.05);
+    const rug = mesh(new THREE.PlaneGeometry(2.6, 1.9), std("#A94F35", 1), false, true);
     rug.rotation.x = -Math.PI / 2;
     const rp = W(105, 310);
     rug.position.set(rp.x, 0.008, rp.z);
@@ -719,11 +786,9 @@ export function buildOffice(scene: THREE.Scene): OfficeHandles {
   plant(root, 40, 460, 1.0, true);
   plant(root, 1560, 460, 1.0, true);
 
-  const skies = { day: skyMat.map!, dusk: skyTexture("dusk"), night: skyTexture("night") };
   return {
     screens,
     waScreen: waMat,
-    sky: skyMat,
     paper: paper!,
     printerLed,
     core,
@@ -733,10 +798,7 @@ export function buildOffice(scene: THREE.Scene): OfficeHandles {
     leds,
     ownerRing,
     waRing,
-    setSky(mode) {
-      skyMat.map = skies[mode];
-      skyMat.needsUpdate = true;
-    },
+    lampShade,
   };
 }
 

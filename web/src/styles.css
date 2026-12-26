@@ -1625,50 +1625,6 @@ button {
   justify-content: space-between;
 }
 
-.auth-side .pattern {
-  position: absolute;
-  inset: 0;
-  opacity: 0.5;
-  pointer-events: none;
-}
-
-.auth-side h2 {
-  position: relative;
-  max-width: 460px;
-  font-size: 32px;
-  line-height: 1.2;
-  font-weight: 650;
-  letter-spacing: -0.02em;
-}
-
-.auth-side h2 em {
-  font-style: normal;
-  color: var(--gold-500);
-}
-
-.auth-side .points {
-  position: relative;
-  display: grid;
-  gap: 14px;
-  margin-top: 28px;
-  max-width: 440px;
-  color: #b9b9c0;
-  font-size: 14px;
-}
-
-.auth-side .points div {
-  display: flex;
-  gap: 12px;
-}
-
-.auth-side .points svg {
-  flex: none;
-  width: 18px;
-  height: 18px;
-  color: var(--gold-500);
-  margin-top: 2px;
-}
-
 .auth-main {
   display: grid;
   place-items: center;

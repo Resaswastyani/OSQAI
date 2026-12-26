@@ -1,3 +1,4 @@
+import { aiReady, modelOrder } from "../config.ts";
 import { Hono, type Context } from "hono";
 import { z } from "zod";
 import { canRead, ROLES } from "../../shared/access.ts";
@@ -17,6 +18,7 @@ import * as ops from "../data/ops.ts";
 import * as sales from "../data/sales.ts";
 import * as sys from "../data/system.ts";
 import { ms, type User } from "../data/types.ts";
+import { activeMeeting, arahanTarget } from "../data/team.ts";
 import * as users from "../data/users.ts";
 import { PASSWORD, requireAccess, type AppEnv } from "./auth.ts";
 
@@ -64,7 +66,7 @@ export function apiRoutes(deps: Deps) {
   r.get("/status", (c) =>
     c.json({
       company: deps.config.COMPANY_NAME,
-      ai: { configured: Boolean(deps.config.OPENROUTER_API_KEY), models: deps.config.MODELS_INTERNAL },
+      ai: { configured: aiReady(deps.config), models: modelOrder(deps.config) },
       whatsapp: { live: deps.wa.live },
       email: { live: deps.email.live },
       stt: deps.stt.name,
@@ -441,7 +443,9 @@ export function apiRoutes(deps: Deps) {
   r.get("/office", async (c) => {
     const after = Number(c.req.query("after") ?? 0) || 0;
     const afterMsg = Number(c.req.query("afterMsg") ?? 0) || 0;
-    const staff = (await users.listUsers(db)).filter((u) => u.active).map((u) => ({ id: u.id, name: u.name, role: u.role }));
+    const everyone = await users.listUsers(db);
+    const staff = everyone.filter((u) => u.active).map((u) => ({ id: u.id, name: u.name, role: u.role }));
+    const meeting = await activeMeeting(db);
     const events = await sys.listAudit(db, 40, after);
     // Hanya nama depan pelanggan dan pengirimnya; isi pesan tidak ditampilkan di layar kantor.
     const messages = await db.query<{ id: number; sender: string; name: string; createdAt: Date }>(
@@ -465,10 +469,13 @@ export function apiRoutes(deps: Deps) {
         action: e.action,
         label: (e.detail as { label?: string } | null)?.label ?? e.action,
         decision: e.decision,
+        // Isi arahan dan topik rapat tidak dikirim: layar kantor bisa dilihat semua peran.
+        ...(e.action === "arahkan_tim" && arahanTarget(everyone, e.detail)),
       })),
+      meeting: meeting ? { id: meeting.id, participants: meeting.participants } : null,
       messages: messages.reverse(),
       stats,
-      ai: Boolean(deps.config.OPENROUTER_API_KEY),
+      ai: aiReady(deps.config),
     });
   });
 

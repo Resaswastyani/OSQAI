@@ -20,6 +20,14 @@ Sistem operasional perusahaan dengan **Queen AI** sebagai karyawan digital. Owne
 
 Owner, Manager, Purchasing, PPIC, Inventory, Sales & CRM, Marketing, Digital Marketing, Finance, HR & Admin. Tiap peran hanya melihat menu yang relevan (lihat `shared/access.ts`). Divisi tanpa karyawan manusia diisi agen "Queen · <Peran>".
 
+### Arahan dan rapat di Kantor
+
+Karakter di halaman **Kantor** mengikuti perintah nyata ke Queen AI. Contoh perintah owner atau manager:
+
+- "Suruh purchasing buat PO kain katun putih 20 roll": orang purchasing mengecek rak, mencetak draft PO, lalu kembali ke meja. Kalau PO akan dikirim, ia membawa dokumennya ke pemberi perintah untuk dikonfirmasi.
+- "Suruh gudang hitung ulang stok benang": arahan diteruskan ke orangnya lewat WhatsApp, dan karakternya bergerak.
+- "Panggil purchasing dan PPIC meeting sekarang": yang dipanggil berjalan ke ruang rapat dan tetap di sana sampai durasinya habis (bawaan 15 menit) atau ada perintah "rapat selesai".
+
 ### Tingkat persetujuan
 
 | Level | Contoh | Aturan |
@@ -33,12 +41,17 @@ Owner, Manager, Purchasing, PPIC, Inventory, Sales & CRM, Marketing, Digital Mar
 
 Setiap permintaan membawa daftar model cadangan (`MODELS_*` di `.env`). Kalau model pertama kena limit (429), gangguan (5xx), atau timeout, OpenRouter dan QDAI otomatis berpindah ke model berikutnya. Kalau saldo hanya cukup untuk jawaban yang lebih pendek, QDAI mengulang permintaan dengan batas token yang terjangkau.
 
-Dua hal yang tidak bisa ditolong model cadangan:
+Model cadangan tidak menolong kalau API key salah (401) atau saldo OpenRouter habis (402), karena berlaku untuk seluruh akun. Untuk itu ada **layanan AI cadangan** dengan key sendiri:
 
-- API key salah (401)
-- saldo OpenRouter habis (402)
+| Variabel | Isi |
+| --- | --- |
+| `LLM_FALLBACK_API_KEY` | API key layanan lain |
+| `LLM_FALLBACK_BASE_URL` | alamat API yang kompatibel dengan OpenAI, tanpa `/chat/completions` |
+| `LLM_FALLBACK_MODELS` | nama model di layanan itu, dipisah koma; harus mendukung tools |
 
-Untuk keduanya, sistem menampilkan pesan yang jelas.
+**Groq** (`GROQ_API_KEY`) dipakai lebih dulu kalau key-nya terisi, supaya jatah OpenRouter tidak cepat habis. Limit Groq dihitung per model, jadi `GROQ_MODELS` berisi beberapa model yang bergiliran. Kalau semuanya kena limit, atau satu permintaan terlalu besar untuk batas token per menit, QDAI pindah ke OpenRouter. Isi permintaan (termasuk data pelanggan) ikut terkirim ke Groq, jadi periksa kebijakan datanya.
+
+Cadangan aktif hanya kalau ketiganya terisi. Setelah OpenRouter gagal, permintaan langsung ke cadangan selama 1 menit, lalu OpenRouter dicoba lagi. `OPENROUTER_DATA_COLLECTION=deny` tidak berlaku di layanan cadangan, jadi periksa kebijakan data layanan itu.
 
 ## Menjalankan
 
@@ -68,7 +81,7 @@ Demo memakai database lokal di folder `.data/demo` (PGlite) yang berisi produk, 
 ### Tes
 
 ```bash
-npm test          # 19 tes: fallback model, webhook WhatsApp, agen, persetujuan, HTTP
+npm test          # 24 tes: fallback model, webhook WhatsApp, agen, persetujuan, HTTP
 npm run typecheck
 ```
 

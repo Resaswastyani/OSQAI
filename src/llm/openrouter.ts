@@ -1,4 +1,4 @@
-import type { ChatRequest, ChatResult, LlmClient } from "./types.ts";
+import type { ChatMessage, ChatRequest, ChatResult, LlmClient } from "./types.ts";
 
 /**
  * Klien OpenRouter dengan dua lapis cadangan:
@@ -8,8 +8,9 @@ import type { ChatRequest, ChatResult, LlmClient } from "./types.ts";
  *    timeout, jaringan putus), urutan model diputar sehingga model berikutnya jadi yang pertama,
  *    lalu dicoba lagi dengan jeda yang makin lama.
  *
- * Yang tidak bisa ditolong cadangan: 401 (API key salah) dan 402 (saldo OpenRouter habis),
- * karena berlaku untuk semua model di akun yang sama.
+ * Yang tidak bisa ditolong dua lapis ini: 401 (API key salah) dan 402 (saldo OpenRouter habis),
+ * karena berlaku untuk semua model di akun yang sama. Untuk itu ada FallbackLlm: pindah ke
+ * layanan AI lain dengan key sendiri (LLM_FALLBACK_* di .env).
  */
 
 const RETRYABLE = new Set([408, 429, 500, 502, 503, 504]);
@@ -43,6 +44,12 @@ export interface OpenRouterOptions {
   dataCollection?: "allow" | "deny";
   maxAttempts?: number;
   timeoutMs?: number;
+  /** false = layanan lain yang kompatibel dengan OpenAI: field khusus OpenRouter tidak dikirim. */
+  openRouter?: boolean;
+  /** Nama layanan untuk pesan error (kalau bukan OpenRouter). */
+  label?: string;
+  /** Batas atas max_tokens untuk layanan ini. */
+  maxTokensCap?: number;
   fetchImpl?: typeof fetch;
   sleep?: (ms: number) => Promise<void>;
   onFallback?: (info: FallbackInfo) => void;
@@ -69,7 +76,8 @@ export function affordable(message: string): number | undefined {
   return m ? Number(m[1]) : undefined;
 }
 
-function explain(status: number, message: string): string {
+function explain(status: number, message: string, openRouter: boolean, label: string): string {
+  if (!openRouter) return `${label} error ${status}: ${message}`;
   if (status === 401) return `API key OpenRouter salah atau nonaktif (${message})`;
   if (status === 402) return `Saldo kredit OpenRouter habis, semua model ikut berhenti. Isi saldo di openrouter.ai (${message})`;
   if (status === 429) return `Kena batas pemakaian (rate limit): ${message}`;
@@ -78,8 +86,8 @@ function explain(status: number, message: string): string {
 }
 
 export class OpenRouterClient implements LlmClient {
-  readonly #o: Required<Omit<OpenRouterOptions, "onFallback" | "appUrl" | "appName">> &
-    Pick<OpenRouterOptions, "onFallback" | "appUrl" | "appName">;
+  readonly #o: Required<Omit<OpenRouterOptions, "onFallback" | "appUrl" | "appName" | "maxTokensCap">> &
+    Pick<OpenRouterOptions, "onFallback" | "appUrl" | "appName" | "maxTokensCap">;
 
   constructor(o: OpenRouterOptions) {
     if (!o.apiKey) throw new Error("OPENROUTER_API_KEY belum diisi");
@@ -89,6 +97,9 @@ export class OpenRouterClient implements LlmClient {
       dataCollection: o.dataCollection ?? "deny",
       maxAttempts: o.maxAttempts ?? 4,
       timeoutMs: o.timeoutMs ?? 90_000,
+      openRouter: o.openRouter ?? true,
+      label: o.label ?? "Layanan AI cadangan",
+      maxTokensCap: o.maxTokensCap,
       fetchImpl: o.fetchImpl ?? ((input, init) => fetch(input, init)),
       sleep: o.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms))),
       appName: o.appName,
@@ -110,7 +121,7 @@ export class OpenRouterClient implements LlmClient {
         const err =
           e instanceof LlmError
             ? e
-            : new LlmError(`Gagal menghubungi OpenRouter: ${(e as Error)?.message ?? e}`, { status: 0, retryable: true });
+            : new LlmError(`Gagal menghubungi ${this.#o.openRouter ? "OpenRouter" : this.#o.label}: ${(e as Error)?.message ?? e}`, { status: 0, retryable: true });
         // Saldo masih ada tapi kurang untuk batas token yang diminta: ulangi sekali dengan batas yang terjangkau.
         const afford = err.status === 402 ? affordable(err.message) : undefined;
         if (afford && !shrunk && afford >= 600 && afford < (cur.maxTokens ?? Infinity)) {
@@ -145,16 +156,18 @@ export class OpenRouterClient implements LlmClient {
       signal: AbortSignal.timeout(this.#o.timeoutMs),
       body: JSON.stringify({
         model: chain[0],
-        models: chain,
-        messages: req.messages,
+        messages: this.#o.openRouter ? req.messages : req.messages.map(plainMessage),
         tools: req.tools?.length ? req.tools : undefined,
-        max_tokens: req.maxTokens,
-        provider: {
-          allow_fallbacks: true,
-          // hanya provider yang mendukung semua parameter (termasuk tools)
-          require_parameters: true,
-          data_collection: this.#o.dataCollection,
-        },
+        max_tokens: this.#o.maxTokensCap ? Math.min(req.maxTokens ?? Infinity, this.#o.maxTokensCap) : req.maxTokens,
+        ...(this.#o.openRouter && {
+          models: chain,
+          provider: {
+            allow_fallbacks: true,
+            // hanya provider yang mendukung semua parameter (termasuk tools)
+            require_parameters: true,
+            data_collection: this.#o.dataCollection,
+          },
+        }),
       }),
     });
 
@@ -164,9 +177,10 @@ export class OpenRouterClient implements LlmClient {
       // Error saat generasi bisa datang dengan HTTP 200 + objek error di body.
       const status = res.ok ? Number(apiErr?.code) || 502 : res.status;
       const message = String(apiErr?.message ?? `HTTP ${res.status}`);
-      throw new LlmError(explain(status, message), {
+      throw new LlmError(explain(status, message, this.#o.openRouter, this.#o.label), {
         status,
-        retryable: RETRYABLE.has(status) || res.ok,
+        // tool_use_failed: model salah menulis panggilan alat; model lain biasanya berhasil
+        retryable: RETRYABLE.has(status) || res.ok || apiErr?.code === "tool_use_failed",
         retryAfterMs: parseRetryAfter(res.headers.get("retry-after")),
       });
     }
@@ -184,9 +198,66 @@ export class OpenRouterClient implements LlmClient {
   }
 }
 
+/** Buang field penalaran khas OpenRouter yang bisa ditolak layanan lain saat pindah di tengah percakapan. */
+function plainMessage(m: ChatMessage): ChatMessage {
+  if (m.role !== "assistant") return m;
+  const { reasoning: _r, reasoning_details: _d, ...rest } = m;
+  return rest as ChatMessage;
+}
+
+export interface FallbackLlmOptions {
+  primary: LlmClient;
+  backup: LlmClient;
+  /** Urutan model khusus layanan utama. Kosong = pakai urutan dari permintaan. */
+  primaryChain?: string[];
+  /** Urutan model khusus layanan cadangan. Kosong = pakai urutan dari permintaan. */
+  backupChain?: string[];
+  /** Selama ini setelah layanan utama gagal, permintaan langsung ke cadangan. */
+  cooldownMs?: number;
+  now?: () => number;
+  onSwitch?: (error: Error) => void;
+}
+
+/**
+ * Lapis ketiga: kalau layanan utama tetap gagal (limit, saldo habis, key salah, gangguan),
+ * pindah ke layanan AI lain dengan API key sendiri, lalu coba lagi layanan utama setelah jeda.
+ */
+export class FallbackLlm implements LlmClient {
+  readonly #o: FallbackLlmOptions;
+  #skipUntil = 0;
+
+  constructor(o: FallbackLlmOptions) {
+    this.#o = o;
+  }
+
+  async chat(req: ChatRequest): Promise<ChatResult> {
+    const now = this.#o.now ?? Date.now;
+    let cause: Error | undefined;
+    if (now() >= this.#skipUntil) {
+      try {
+        return await this.#o.primary.chat(this.#o.primaryChain ? { ...req, chain: this.#o.primaryChain } : req);
+      } catch (e) {
+        // 400 dan sejenisnya = permintaannya yang salah; pindah layanan tidak akan menolong.
+        if (!(e instanceof LlmError) || !(e.retryable || [401, 402, 403, 404, 413].includes(e.status))) throw e;
+        cause = e;
+        // 413 = permintaan ini terlalu besar untuk layanan utama; permintaan lain masih bisa.
+        if (e.status !== 413) this.#skipUntil = now() + (this.#o.cooldownMs ?? 60_000);
+        this.#o.onSwitch?.(e);
+      }
+    }
+    try {
+      return await this.#o.backup.chat(this.#o.backupChain ? { ...req, chain: this.#o.backupChain } : req);
+    } catch (e) {
+      this.#skipUntil = 0; // cadangan juga gagal: permintaan berikutnya mulai dari layanan utama lagi
+      if (!cause) throw e;
+      throw new LlmError(`${cause.message} | ${(e as Error).message}`, { status: e instanceof LlmError ? e.status : 0, retryable: false });
+    }
+  }
+}
+
 /** Dipakai saat OPENROUTER_API_KEY belum diisi: server tetap jalan, tapi setiap panggilan AI memberi pesan jelas. */
 export const missingKeyLlm: LlmClient = {
   async chat() {
-    throw new LlmError("OPENROUTER_API_KEY belum diisi di .env", { status: 401, retryable: false });
+    throw new LlmError("GROQ_API_KEY atau OPENROUTER_API_KEY belum diisi di .env", { status: 401, retryable: false });
   },
 };

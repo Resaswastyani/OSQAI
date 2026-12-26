@@ -226,6 +226,21 @@ create table if not exists wa_seen (
 );
 `,
   },
+  {
+    version: 2,
+    name: "rapat",
+    sql: `
+create table if not exists meetings (
+  id bigserial primary key,
+  topic text not null,
+  participants text[] not null,
+  called_by text references users(id) on delete set null,
+  started_at timestamptz not null default now(),
+  ends_at timestamptz not null
+);
+create index if not exists meetings_ends_idx on meetings(ends_at);
+`,
+  },
 ];
 
 export async function migrate(db: Db): Promise<number[]> {

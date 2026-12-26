@@ -258,9 +258,9 @@ export function chatWallTexture() {
   g.fillStyle = "#1f7a52";
   g.fillRect(0, 0, W, 48);
   g.fillStyle = "#ffffff";
-  g.font = "600 20px 'Plus Jakarta Sans Variable', system-ui, sans-serif";
+  g.font = "600 20px 'DM Sans Variable', system-ui, sans-serif";
   g.fillText("Chat Pelanggan", 20, 31);
-  g.font = "500 14px 'Plus Jakarta Sans Variable', system-ui, sans-serif";
+  g.font = "500 14px 'DM Sans Variable', system-ui, sans-serif";
   g.fillText("Queen AI aktif", W - 130, 30);
   for (let i = 0; i < 6; i++) {
     const y = 64 + i * 52;
@@ -284,36 +284,16 @@ export function chatWallTexture() {
   return tex(c);
 }
 
-/** Langit di balik jendela. */
-export function skyTexture(mode: "day" | "dusk" | "night") {
-  const { c, g } = canvas(8, 128);
-  const grd = g.createLinearGradient(0, 0, 0, 128);
-  if (mode === "day") {
-    grd.addColorStop(0, "#9cc4e8");
-    grd.addColorStop(1, "#e8f1f8");
-  } else if (mode === "dusk") {
-    grd.addColorStop(0, "#5d6fa3");
-    grd.addColorStop(0.6, "#e9a77a");
-    grd.addColorStop(1, "#f6d2a2");
-  } else {
-    grd.addColorStop(0, "#0b1226");
-    grd.addColorStop(1, "#1d2a4a");
-  }
-  g.fillStyle = grd;
-  g.fillRect(0, 0, 8, 128);
-  return tex(c);
-}
-
 /** Tulisan nama ruangan di lantai. */
 export function labelTexture(text: string, color: string) {
   const { c, g } = canvas(1024, 128);
-  const t = text.toUpperCase().split("").join(String.fromCharCode(8202));
+  const t = text;
   let size = 64;
-  g.font = `700 ${size}px 'Plus Jakarta Sans Variable', system-ui, sans-serif`;
+  g.font = `700 ${size}px 'Bricolage Grotesque Variable', system-ui, sans-serif`;
   const natural = g.measureText(t).width;
   if (natural > 1000) {
     size = Math.floor((size * 1000) / natural);
-    g.font = `700 ${size}px 'Plus Jakarta Sans Variable', system-ui, sans-serif`;
+    g.font = `700 ${size}px 'Bricolage Grotesque Variable', system-ui, sans-serif`;
   }
   g.fillStyle = color;
   g.textBaseline = "middle";

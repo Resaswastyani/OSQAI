@@ -1,14 +1,15 @@
 // Mesin tampilan kantor 3D: renderer, kamera, cahaya, efek, pemilihan orang.
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { toWorld, type Pos } from "../layout.ts";
-import { buildOffice, type OfficeHandles } from "./build.ts";
+import { roomById, toWorld, type Pos, type RoomId } from "../layout.ts";
+import { buildOffice, WIND, type OfficeHandles } from "./build.ts";
+import { Lens } from "./lens.ts";
 import { Person, type Look } from "./person.ts";
 import { glowTexture } from "./textures.ts";
+import { mixMood, MOODS, sunDirection, World, type LightMode, type Mood } from "./world.ts";
 
-export type LightMode = "day" | "dusk" | "night";
+export type { LightMode } from "./world.ts";
 export type FxKind = "wa" | "printer" | "queen" | "owner";
 export interface ScreenPoint {
   x: number;
@@ -20,7 +21,7 @@ export interface ScreenPoint {
 const BOUNDS = { x: 16.2, z: 9.2, h: 2.9 };
 
 interface Signal {
-  sprite: THREE.Sprite;
+  sprites: THREE.Sprite[];
   pts: THREE.Vector3[];
   lens: number[];
   total: number;
@@ -37,10 +38,20 @@ interface Tween {
   follow: boolean;
 }
 
+/** Peralihan iris: menutup ke satu titik, ganti pemandangan, lalu membuka lagi. */
+interface Iris {
+  t: number;
+  done: boolean;
+  at: () => THREE.Vector3 | null;
+  action: () => void;
+}
+const IRIS_CLOSE = 0.55;
+const IRIS_OPEN = 0.85;
+
 export class OfficeEngine {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
-  readonly camera = new THREE.PerspectiveCamera(30, 1, 0.3, 300);
+  readonly camera = new THREE.PerspectiveCamera(30, 1, 0.3, 260);
   readonly controls: OrbitControls;
   readonly people = new Map<string, Person>();
 
@@ -48,6 +59,8 @@ export class OfficeEngine {
   onFrame?: (dt: number, now: number) => void;
   onAfterRender?: () => void;
   onPick?: (key: string) => void;
+  /** true selama iris menutup sampai mulai membuka: label disembunyikan */
+  onIris?: (closed: boolean) => void;
 
   private office: OfficeHandles;
   private hemi = new THREE.HemisphereLight("#ffffff", "#bfb6a8", 1);
@@ -55,7 +68,7 @@ export class OfficeEngine {
   private fx: Record<FxKind, number> = { wa: 0, printer: 0, queen: 0, owner: 0 };
   private fxAmt: Record<FxKind, number> = { wa: 0, printer: 0, queen: 0, owner: 0 };
   private signals: Signal[] = [];
-  private glow = glowTexture();
+  private glow = glowTexture("255,255,255");
   private focusKey: string | null = null;
   private tween: Tween | null = null;
   private userMoved = false;
@@ -68,44 +81,68 @@ export class OfficeEngine {
   private down: { x: number; y: number } | null = null;
   private tmp = new THREE.Vector3();
   private tmp2 = new THREE.Vector3();
+  private shake = new THREE.Vector3();
   private small: boolean;
+  private lens: Lens;
+  private world: World;
+  private mood: Mood = MOODS.day;
+  private moodFrom: Mood = MOODS.day;
+  private moodTo: Mood = MOODS.day;
+  private moodT = 1;
+  private sunDir = new THREE.Vector3();
+  private iris: Iris | null = null;
+  private shot: "home" | "intro" | "room" | "person" | "orbit" = "home";
+  private drift = false;
+  private calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  private ratio = 1;
+  private slow = 0;
+  private frames = 0;
 
-  constructor(private host: HTMLElement) {
+  static async create(host: HTMLElement) {
+    return new OfficeEngine(host, await World.load());
+  }
+
+  private constructor(
+    private host: HTMLElement,
+    tex: Awaited<ReturnType<typeof World.load>>,
+  ) {
     this.small = Math.min(window.innerWidth, window.innerHeight) < 700;
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "high-performance" });
+    this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: "high-performance" });
     const r = this.renderer;
-    r.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.small ? 1.5 : 1.75));
-    r.outputColorSpace = THREE.SRGBColorSpace;
-    r.toneMapping = THREE.NeutralToneMapping;
-    r.toneMappingExposure = 1;
+    // GPU bawaan laptop dan ponsel mulai dari resolusi lebih rendah; lensa makro menyamarkannya
+    const info = r.getContext().getExtension("WEBGL_debug_renderer_info");
+    const gpu = info ? String(r.getContext().getParameter(info.UNMASKED_RENDERER_WEBGL)) : "";
+    const light = this.small || /Intel|Vega \d|Radeon\(TM\) Graphics|Mali|Adreno|SwiftShader|Basic Render/i.test(gpu);
+    this.ratio = Math.min(window.devicePixelRatio || 1, light ? 0.8 : 1.5);
+    r.setPixelRatio(this.ratio);
+    r.toneMapping = THREE.NoToneMapping; // warna akhir diatur lensa
     r.shadowMap.enabled = true;
     r.shadowMap.type = THREE.PCFShadowMap;
-    r.setClearColor(0x000000, 0);
+    r.setClearColor(0x000000, 1);
     r.domElement.className = "office-canvas";
     host.appendChild(r.domElement);
-
-    const pmrem = new THREE.PMREMGenerator(r);
-    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    pmrem.dispose();
 
     this.scene.add(this.hemi);
     this.sun.castShadow = true;
     const sz = this.small ? 1024 : 2048;
     this.sun.shadow.mapSize.set(sz, sz);
     const c = this.sun.shadow.camera;
-    c.left = -19;
-    c.right = 19;
-    c.top = 13;
-    c.bottom = -13;
+    c.left = -24;
+    c.right = 24;
+    c.top = 20;
+    c.bottom = -20;
     c.near = 1;
-    c.far = 90;
+    c.far = 140;
     this.sun.shadow.bias = -0.0004;
-    this.sun.shadow.normalBias = 0.025;
+    this.sun.shadow.normalBias = 0.04;
     this.sun.shadow.radius = 3;
     this.scene.add(this.sun, this.sun.target);
 
     this.office = buildOffice(this.scene);
     this.mergeStatic();
+    this.world = new World(r, this.scene, tex, this.small);
+    this.lens = new Lens(r);
+    this.lens.close = this.calm ? 0 : 1;
 
     this.controls = new OrbitControls(this.camera, r.domElement);
     const ct = this.controls;
@@ -114,12 +151,13 @@ export class OfficeEngine {
     ct.minDistance = 3.5;
     ct.maxDistance = 90;
     ct.minPolarAngle = 0.12;
-    ct.maxPolarAngle = 1.3;
+    ct.maxPolarAngle = 1.5;
     ct.screenSpacePanning = false;
     ct.zoomSpeed = 0.9;
     ct.rotateSpeed = 0.6;
     ct.addEventListener("start", () => {
       this.userMoved = true;
+      this.drift = false;
       if (this.tween && !this.tween.follow) this.tween = null;
       if (this.tween?.follow) this.tween = null;
     });
@@ -128,7 +166,7 @@ export class OfficeEngine {
     this.ro.observe(host);
     this.resize();
     this.goHome(false);
-    this.setLight("day");
+    this.setLight("day", false);
 
     r.domElement.addEventListener("pointerdown", this.onDown);
     r.domElement.addEventListener("pointerup", this.onUp);
@@ -179,6 +217,9 @@ export class OfficeEngine {
   }
 
   goHome(animate = true) {
+    this.shot = "home";
+    this.drift = false;
+    this.controls.enabled = true;
     const h = this.homeView();
     this.controls.maxDistance = h.dist * 1.5;
     this.focusKey = null;
@@ -194,19 +235,96 @@ export class OfficeEngine {
     this.userMoved = false;
   }
 
+  /** Pasang kamera langsung (dipakai di balik iris). */
+  private place(target: THREE.Vector3, polar: number, azim: number, dist: number) {
+    this.tween = null;
+    this.controls.target.copy(target);
+    this.camera.position.set(Math.sin(polar) * Math.sin(azim), Math.cos(polar), Math.sin(polar) * Math.cos(azim)).multiplyScalar(dist).add(target);
+    this.camera.lookAt(target);
+    this.lens.focus = dist;
+    this.drift = !this.calm;
+  }
+
+  /** Pemandangan pembuka: rendah di koridor, menghadap matahari. */
+  intro() {
+    this.shot = "intro";
+    this.focusKey = null;
+    this.controls.enabled = false;
+    const portrait = this.camera.aspect < 0.95;
+    this.place(new THREE.Vector3(2.4, 1.5, -0.45), 1.47, 1.5, portrait ? 8.5 : 7);
+  }
+
+  /** Kamera berputar pelan mengelilingi kantor (halaman masuk). */
+  orbit() {
+    this.shot = "orbit";
+    this.controls.enabled = false;
+    this.place(new THREE.Vector3(-1, 0.4, 0.4), 1.02, 0.55, 21);
+    this.drift = false;
+  }
+
   focus(key: string) {
     const p = this.people.get(key);
     if (!p) return;
     for (const q of this.people.values()) q.setSelected(q === p);
     this.focusKey = key;
-    const target = p.root.position.clone().setY(0.95);
-    const dir = this.camera.position.clone().sub(this.controls.target).normalize();
-    // jangan terlalu datar atau terlalu tegak lurus
-    const polar = Math.acos(THREE.MathUtils.clamp(dir.y, -1, 1));
-    const azim = Math.atan2(dir.x, dir.z);
-    const pol = THREE.MathUtils.clamp(polar, 0.6, 1.05);
-    dir.set(Math.sin(pol) * Math.sin(azim), Math.cos(pol), Math.sin(pol) * Math.cos(azim));
-    this.startTween(target.clone().addScaledVector(dir, 6.2), target, 1.1, true);
+    this.shot = "person";
+    this.controls.enabled = true;
+    // dari sisi selatan supaya tidak terhalang dinding utara, sebisanya dari depan wajah
+    const h = Math.atan2(Math.sin(p.targetHeading), Math.cos(p.targetHeading));
+    const azim = Math.abs(h) > 2.2 ? (h < 0 ? -0.75 : 0.75) : THREE.MathUtils.clamp(h * 0.75, -1.05, 1.05);
+    this.place(p.root.position.clone().setY(1.05), 1.14, azim, this.camera.aspect < 0.95 ? 6.6 : 5.2);
+  }
+
+  focusRoom(id: Exclude<RoomId, "koridor">) {
+    const room = roomById(id);
+    if (!room) return;
+    for (const q of this.people.values()) q.setSelected(false);
+    this.focusKey = null;
+    this.shot = "room";
+    this.controls.enabled = true;
+    const c = toWorld(room.x + room.w / 2, room.y + room.h / 2);
+    this.place(new THREE.Vector3(c.x, 0.5, c.z), 0.98, 0.42, this.camera.aspect < 0.95 ? 20 : 14);
+  }
+
+  /** Iris menutup ke titik tujuan, pemandangan diganti, lalu membuka. */
+  cut(action: () => void, at: () => THREE.Vector3 | null = () => null) {
+    if (this.calm) return action();
+    const cur = this.iris;
+    if (cur && !cur.done) {
+      cur.action = action; // masih menutup: cukup ganti tujuannya
+      return;
+    }
+    this.iris = { t: IRIS_CLOSE * this.lens.close, done: false, at, action };
+    this.onIris?.(true);
+  }
+
+  headOf(key: string) {
+    const p = this.people.get(key);
+    return p ? p.anchor(new THREE.Vector3()).setY(1.2) : null;
+  }
+
+  private updateIris(dt: number) {
+    const i = this.iris;
+    if (!i) {
+      if (this.lens.close > 0) this.lens.close = Math.max(0, this.lens.close - dt / IRIS_OPEN);
+      return;
+    }
+    i.t += dt;
+    if (!i.done) {
+      this.lens.close = Math.min(1, i.t / IRIS_CLOSE);
+      const p = i.at();
+      if (p) {
+        p.project(this.camera);
+        this.lens.center.set(THREE.MathUtils.clamp(p.x * 0.5 + 0.5, 0.05, 0.95), THREE.MathUtils.clamp(p.y * 0.5 + 0.5, 0.05, 0.95));
+      } else this.lens.center.set(0.5, 0.5);
+      if (i.t >= IRIS_CLOSE + 0.12) {
+        i.done = true;
+        i.action();
+        this.lens.center.set(0.5, 0.5);
+        this.onIris?.(false);
+        this.iris = null;
+      }
+    }
   }
 
   get focused() {
@@ -219,38 +337,34 @@ export class OfficeEngine {
 
   // ---------- cahaya ----------
 
-  setLight(mode: LightMode) {
-    const r = this.renderer;
-    if (mode === "day") {
-      this.hemi.color.set("#ffffff");
-      this.hemi.groundColor.set("#bdb4a6");
-      this.hemi.intensity = 1.15;
-      this.sun.color.set("#fff4e6");
-      this.sun.intensity = 2.6;
-      this.sun.position.set(-11, 24, 14);
-      this.scene.environmentIntensity = 0.55;
-      r.toneMappingExposure = 1.0;
-    } else if (mode === "dusk") {
-      this.hemi.color.set("#ffe1c2");
-      this.hemi.groundColor.set("#8c7e6e");
-      this.hemi.intensity = 0.85;
-      this.sun.color.set("#ffbe80");
-      this.sun.intensity = 2.0;
-      this.sun.position.set(-24, 11, 9);
-      this.scene.environmentIntensity = 0.42;
-      r.toneMappingExposure = 1.0;
-    } else {
-      // malam: lampu plafon kantor (cahaya hangat dari atas)
-      this.hemi.color.set("#ffe8c8");
-      this.hemi.groundColor.set("#4a4038");
-      this.hemi.intensity = 0.75;
-      this.sun.color.set("#ffe2b8");
-      this.sun.intensity = 1.5;
-      this.sun.position.set(-3, 30, 5);
-      this.scene.environmentIntensity = 0.32;
-      r.toneMappingExposure = 1.05;
-    }
-    this.office.setSky(mode);
+  setLight(mode: LightMode, animate = true) {
+    if (this.moodTo === MOODS[mode] && animate) return;
+    this.moodFrom = this.mood;
+    this.moodTo = MOODS[mode];
+    this.moodT = animate && !this.calm ? 0 : 1;
+    if (this.moodT === 1) this.applyMood(this.moodTo);
+  }
+
+  private applyMood(m: Mood) {
+    this.mood = m;
+    sunDirection(m.elevation, this.sunDir);
+    this.hemi.color.copy(m.hemiSky);
+    this.hemi.groundColor.copy(m.hemiGround);
+    this.hemi.intensity = m.hemi;
+    this.sun.color.copy(m.sun);
+    this.sun.intensity = m.sunPower;
+    this.sun.position.copy(this.sunDir).multiplyScalar(60);
+    this.scene.environmentIntensity = m.env;
+    this.world.apply(m, this.sunDir);
+    const l = this.lens;
+    l.exposure = m.exposure;
+    l.cool = m.cool;
+    l.fog = m.fogDensity;
+    l.fogColor.copy(m.fog);
+    l.sunDir.copy(this.sunDir);
+    l.sunColor.copy(m.sun).multiplyScalar(m.sky > 1.2 ? 0.05 : 0.9);
+    this.office.lampShade.emissiveIntensity = 0.3 + 2.6 * m.lamps;
+    for (const s of [...this.office.screens, this.office.waScreen]) s.color.setScalar(m.screens);
   }
 
   // ---------- efek ----------
@@ -273,11 +387,15 @@ export class OfficeEngine {
       lens.push(l);
       total += l;
     }
-    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.glow, color: "#ffd98a", blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, toneMapped: false }));
-    sprite.scale.setScalar(0.75);
-    sprite.position.copy(pts[0]!);
-    this.scene.add(sprite);
-    this.signals.push({ sprite, pts, lens, total, d: 0 });
+    // serombongan kunang-kunang yang terbang beriringan
+    const sprites = Array.from({ length: 7 }, () => {
+      const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.glow, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, toneMapped: false }));
+      sprite.material.color.setRGB(2.2, 2.7, 0.6, THREE.LinearSRGBColorSpace);
+      sprite.position.copy(pts[0]!);
+      this.scene.add(sprite);
+      return sprite;
+    });
+    this.signals.push({ sprites, pts, lens, total, d: 0 });
   }
 
   private updateFx(dt: number, now: number) {
@@ -316,19 +434,25 @@ export class OfficeEngine {
     for (let i = this.signals.length - 1; i >= 0; i--) {
       const s = this.signals[i]!;
       s.d += dt * 10;
-      let d = Math.min(s.d, s.total);
-      let k = 0;
-      while (k < s.lens.length - 1 && d > s.lens[k]!) {
-        d -= s.lens[k]!;
-        k++;
-      }
-      const a = s.pts[k]!;
-      const b = s.pts[k + 1]!;
-      s.sprite.position.lerpVectors(a, b, s.lens[k]! ? Math.min(1, d / s.lens[k]!) : 1);
-      s.sprite.scale.setScalar(0.65 + 0.12 * Math.sin(t * 12));
-      if (s.d > s.total + 0.4) {
-        this.scene.remove(s.sprite);
-        s.sprite.material.dispose();
+      s.sprites.forEach((sp, n) => {
+        let d = THREE.MathUtils.clamp(s.d - n * 0.55, 0, s.total);
+        let k = 0;
+        while (k < s.lens.length - 1 && d > s.lens[k]!) {
+          d -= s.lens[k]!;
+          k++;
+        }
+        sp.position.lerpVectors(s.pts[k]!, s.pts[k + 1]!, s.lens[k]! ? Math.min(1, d / s.lens[k]!) : 1);
+        const w = n ? 0.32 : 0.06;
+        sp.position.x += Math.sin(t * 5 + n * 2.1) * w;
+        sp.position.y += Math.sin(t * 6.3 + n * 1.7) * w;
+        sp.position.z += Math.cos(t * 5.6 + n * 2.9) * w;
+        sp.scale.setScalar((n ? 0.34 : 0.62) * (1 + 0.2 * Math.sin(t * 12 + n)));
+      });
+      if (s.d > s.total + 4.2) {
+        for (const sp of s.sprites) {
+          this.scene.remove(sp);
+          sp.material.dispose();
+        }
         this.signals.splice(i, 1);
       }
     }
@@ -339,7 +463,15 @@ export class OfficeEngine {
   private loop = (now: number) => {
     this.raf = requestAnimationFrame(this.loop);
     const dt = Math.min(0.05, (now - this.last) / 1000);
+    const raw = now - this.last;
     this.last = now;
+    this.adapt(raw);
+    this.updateIris(Math.min(0.12, raw / 1000)); // iris tetap cepat walau gambar tersendat
+    if (this.moodT < 1) {
+      this.moodT = Math.min(1, this.moodT + dt / 2.8);
+      const e = this.moodT * this.moodT * (3 - 2 * this.moodT);
+      this.applyMood(this.moodT === 1 ? this.moodTo : mixMood(this.moodFrom, this.moodTo, e));
+    }
     if (!this.paused) {
       this.clock += dt;
       this.onFrame?.(dt, now);
@@ -352,7 +484,7 @@ export class OfficeEngine {
     if (this.tween) {
       const tw = this.tween;
       tw.t = Math.min(1, tw.t + dt / tw.dur);
-      const e = tw.t < 0.5 ? 4 * tw.t ** 3 : 1 - (-2 * tw.t + 2) ** 3 / 2;
+      const e = 1 - (1 - tw.t) ** 4;
       if (tw.follow && this.focusKey) {
         const p = this.people.get(this.focusKey);
         if (p) {
@@ -380,6 +512,14 @@ export class OfficeEngine {
         this.camera.position.z += dz;
       }
     }
+    // gerak kamera pelan seperti dipegang tangan
+    if (this.drift && !this.paused) {
+      const a = 0.012 * Math.cos(this.clock * 0.22) * dt * (this.shot === "intro" ? 1.5 : 3);
+      this.camera.position.sub(ct.target).applyAxisAngle(THREE.Object3D.DEFAULT_UP, a).multiplyScalar(1 - 0.004 * dt).add(ct.target);
+    }
+    if (this.shot === "orbit" && !this.calm) {
+      this.camera.position.sub(ct.target).applyAxisAngle(THREE.Object3D.DEFAULT_UP, Math.cos(this.clock * 0.07) * 0.045 * dt).add(ct.target);
+    }
     ct.update();
     // batasi geser supaya kantor tidak hilang dari layar
     const tg = ct.target;
@@ -392,17 +532,55 @@ export class OfficeEngine {
       this.camera.position.z += cz;
     }
 
-    this.renderer.render(this.scene, this.camera);
+    const dist = this.camera.position.distanceTo(ct.target);
+    const L = this.lens;
+    const far = THREE.MathUtils.clamp((dist - 5) / 30, 0, 1);
+    L.focus += (dist - L.focus) * (1 - Math.exp(-dt * 6));
+    L.safe = 0.08 + 0.13 * far;
+    L.aperture = 1 + 0.6 * far;
+    WIND.value = this.clock;
+    this.world.update(this.clock, this.renderer.domElement.height, this.camera.fov);
+
+    // guncangan halus kamera; dikembalikan setelah menggambar supaya kontrol tidak ikut bergeser
+    const cam = this.camera.position;
+    const keep = this.shake.copy(cam);
+    if (!this.calm && !this.paused) {
+      const h = Math.min(0.02, dist * 0.0012);
+      cam.x += Math.sin(this.clock * 1.3) * h;
+      cam.y += Math.sin(this.clock * 1.9 + 1) * h;
+    }
+    this.camera.updateMatrixWorld();
+    // bayangan cukup diperbarui setiap dua gambar
+    this.renderer.shadowMap.autoUpdate = false;
+    this.renderer.shadowMap.needsUpdate = this.frames % 2 === 0;
+    L.render(this.scene, this.camera, this.clock);
     this.onAfterRender?.();
+    cam.copy(keep);
   };
+
+  /** Turunkan resolusi kalau perangkat kewalahan, supaya gerakan tetap halus. */
+  private adapt(ms: number) {
+    if (document.hidden || ms > 400) return;
+    this.frames++;
+    this.slow += ms;
+    if (this.frames < 50) return;
+    const avg = this.slow / this.frames;
+    this.frames = this.slow = 0;
+    if (avg > 30 && this.ratio > 0.65) {
+      this.ratio = Math.max(0.65, this.ratio * 0.82);
+      this.renderer.setPixelRatio(this.ratio);
+      this.resize();
+    }
+  }
 
   private resize() {
     const w = Math.max(1, this.host.clientWidth);
     const h = Math.max(1, this.host.clientHeight);
     this.renderer.setSize(w, h, false);
+    this.lens.setSize(this.renderer.domElement.width, this.renderer.domElement.height);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
-    if (!this.userMoved && !this.focusKey && !this.tween) this.goHome(false);
+    if (this.shot === "home" && !this.userMoved && !this.focusKey && !this.tween) this.goHome(false);
     else this.controls.maxDistance = this.homeView().dist * 1.5;
   }
 
@@ -442,13 +620,13 @@ export class OfficeEngine {
     if (!this.down) return;
     const moved = Math.hypot(e.clientX - this.down.x, e.clientY - this.down.y);
     this.down = null;
-    if (moved > 6) return;
+    if (moved > 6 || !this.controls.enabled) return;
     const key = this.pickAt(e);
     if (key) this.onPick?.(key);
   };
 
   private onMove = (e: PointerEvent) => {
-    if (e.pointerType !== "mouse" || e.buttons) return;
+    if (e.pointerType !== "mouse" || e.buttons || !this.controls.enabled) return;
     this.renderer.domElement.style.cursor = this.pickAt(e) ? "pointer" : "";
   };
 
@@ -505,7 +683,8 @@ export class OfficeEngine {
         }
       }
     });
-    this.scene.environment?.dispose();
+    this.world.dispose();
+    this.lens.dispose();
     this.renderer.dispose();
     el.remove();
   }

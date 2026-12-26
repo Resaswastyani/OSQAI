@@ -36,6 +36,19 @@ const Env = z.object({
   MODELS_CUSTOMER: csv(DEFAULT_CHAIN),
   MODELS_ANALYSIS: csv(DEFAULT_CHAIN),
   OPENROUTER_DATA_COLLECTION: z.enum(["allow", "deny"]).default("deny"),
+  // Groq: kalau key terisi, dipakai lebih dulu supaya jatah OpenRouter awet. Limit Groq dihitung per model.
+  GROQ_API_KEY: z.string().default("").transform(unquote),
+  GROQ_BASE_URL: z.string().default("https://api.groq.com/openai/v1"),
+  GROQ_MODELS: csv("openai/gpt-oss-120b,qwen/qwen3.8-27b,openai/gpt-oss-20b"),
+  /** Groq menghitung batas jawaban sebagai token terpakai, jadi dibuat lebih kecil. */
+  GROQ_MAX_TOKENS: z.coerce.number().int().min(200).default(1_500),
+  // Layanan AI cadangan (kompatibel OpenAI). Aktif kalau ketiganya terisi.
+  LLM_FALLBACK_API_KEY: z.string().default("").transform(unquote),
+  LLM_FALLBACK_BASE_URL: z
+    .string()
+    .default("")
+    .transform((v) => unquote(v).replace(/\/+$/, "").replace(/\/chat\/completions$/, "")),
+  LLM_FALLBACK_MODELS: csv(""),
   LLM_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(10).default(4),
   LLM_TIMEOUT_MS: z.coerce.number().int().default(90_000),
 
@@ -63,6 +76,20 @@ const Env = z.object({
 
 export type Config = z.infer<typeof Env>;
 
+/** Ada layanan AI yang bisa dipakai (Groq atau OpenRouter). */
+export const aiReady = (c: Config) => Boolean(c.GROQ_API_KEY || c.OPENROUTER_API_KEY);
+
+/** Urutan model yang benar-benar dicoba, untuk ditampilkan. */
+export const modelOrder = (c: Config) => [...(c.GROQ_API_KEY ? c.GROQ_MODELS : []), ...(c.OPENROUTER_API_KEY ? c.MODELS_INTERNAL : [])];
+
+export type FallbackState = "aktif" | "belum_lengkap" | "mati";
+
+/** Layanan AI cadangan butuh key, alamat, dan nama model sekaligus. */
+export function fallbackState(c: Config): FallbackState {
+  const filled = [c.LLM_FALLBACK_API_KEY, c.LLM_FALLBACK_BASE_URL, c.LLM_FALLBACK_MODELS[0]].filter(Boolean).length;
+  return filled === 3 ? "aktif" : filled === 0 ? "mati" : "belum_lengkap";
+}
+
 export function loadConfig(env: Record<string, string | undefined> = process.env): Config {
   const parsed = Env.safeParse(env);
   if (!parsed.success) {
@@ -80,7 +107,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
           : `DATABASE_URL belum terbaca oleh server${where}. Isi di Environment Variables untuk lingkungan ini, lalu Redeploy.`,
       );
     }
-    if (!c.OPENROUTER_API_KEY) throw new Error(`OPENROUTER_API_KEY belum terbaca oleh server${where}. Isi lalu Redeploy.`);
+    if (!aiReady(c)) throw new Error(`OPENROUTER_API_KEY atau GROQ_API_KEY belum terbaca oleh server${where}. Isi lalu Redeploy.`);
     if (c.WA_ACCESS_TOKEN && !c.WA_APP_SECRET) throw new Error("WA_APP_SECRET wajib diisi kalau WhatsApp aktif");
   }
   return c;

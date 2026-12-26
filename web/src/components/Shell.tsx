@@ -89,7 +89,7 @@ export function Shell() {
 
   const visible = NAV.map((g) => ({ ...g, items: g.items.filter((i) => i.module === null || can(i.module)) })).filter((g) => g.items.length);
   const title = titleFor(loc.pathname);
-  const flush = loc.pathname.startsWith("/queen");
+  const flush = loc.pathname.startsWith("/queen") || loc.pathname.startsWith("/kantor");
 
   useEffect(() => {
     document.title = `${title} · QDAI`;

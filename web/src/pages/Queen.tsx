@@ -15,8 +15,14 @@ const SUGGEST: Partial<Record<Role, [string, string][]>> & { default: [string, s
   owner: [
     ["Ringkasan", "Ringkas penjualan 7 hari terakhir dan produk terlaris"],
     ["Keuangan", "Tagihan mana saja yang sudah lewat jatuh tempo?"],
+    ["Arahan", "Suruh purchasing buat draft PO untuk semua barang yang di bawah minimum"],
+    ["Rapat", "Panggil purchasing, PPIC, dan gudang ke ruang meeting sekarang, bahas stok"],
+  ],
+  manager: [
+    ["Ringkasan", "Ringkas penjualan 7 hari terakhir dan produk terlaris"],
     ["Stok", "Produk apa saja yang stoknya di bawah minimum?"],
-    ["WhatsApp", "Bagaimana statistik chat WhatsApp hari ini?"],
+    ["Arahan", "Suruh gudang hitung ulang stok benang jahit putih"],
+    ["Rapat", "Panggil semua divisi meeting sekarang selama 15 menit"],
   ],
   purchasing: [
     ["Stok", "Daftar produk yang stoknya menipis"],
@@ -38,7 +44,7 @@ const SUGGEST: Partial<Record<Role, [string, string][]>> & { default: [string, s
   ],
   sales: [
     ["CRM", "Siapa saja pelanggan yang minta penawaran dan belum ditindaklanjuti?"],
-    ["WhatsApp", "Kirim WhatsApp ke Fajar: harga grosir 5 kodi polo L Rp88.000/pcs"],
+    ["WhatsApp", "Kirim WhatsApp ke Elang: harga grosir 5 kodi polo L Rp88.000/pcs"],
     ["Penjualan", "Ringkas penjualan 7 hari terakhir"],
     ["Pelanggan", "Cari pelanggan Toko Seragam Sinar"],
   ],
@@ -50,7 +56,7 @@ const SUGGEST: Partial<Record<Role, [string, string][]>> & { default: [string, s
   ],
   default: [
     ["Ringkasan", "Ringkas penjualan 7 hari terakhir"],
-    ["Pelanggan", "Cari pelanggan dengan nama Ratna"],
+    ["Pelanggan", "Cari pelanggan dengan nama Galuh"],
     ["WhatsApp", "Bagaimana statistik chat WhatsApp hari ini?"],
     ["Email", "Tuliskan email ucapan terima kasih untuk pelanggan baru"],
   ],

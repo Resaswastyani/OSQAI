@@ -112,6 +112,18 @@ export const MEETING: Spot[] = [
   meetingChair(610, 287, "n"),
 ];
 
+/** Tempat berdiri di ruang rapat kalau kursi sudah penuh. */
+export const MEETING_STAND: Spot[] = [
+  spot(470, 95, "rapat", "Rapat", "s"),
+  spot(540, 95, "rapat", "Rapat", "s"),
+  spot(610, 95, "rapat", "Rapat", "s"),
+  spot(470, 355, "rapat", "Rapat", "n"),
+  spot(540, 355, "rapat", "Rapat", "n"),
+  spot(610, 355, "rapat", "Rapat", "n"),
+  spot(505, 62, "rapat", "Rapat", "s"),
+  spot(575, 62, "rapat", "Rapat", "s"),
+];
+
 export const PANTRY_TABLE = { x: 1150, y: 290 };
 export const PANTRY_SEATS: Spot[] = [
   spot(1200, 290, "pantry", "Istirahat di pantry", "w", true, { approach: { x: 1200, y: 324 } }),

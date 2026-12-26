@@ -2,14 +2,14 @@ import { serve } from "@hono/node-server";
 import { startScheduler } from "./analysis/jobs.ts";
 import { createApp } from "./app.ts";
 import { createDeps } from "./bootstrap.ts";
-import { loadConfig } from "./config.ts";
+import { loadConfig, modelOrder } from "./config.ts";
 import { consoleLogger as log } from "./deps.ts";
 
 const config = loadConfig();
 const deps = await createDeps(config, log);
 
 serve({ fetch: createApp(deps, { webDist: "./web/dist" }).fetch, port: config.PORT }, (info) => {
-  log.info(`QDAI jalan di http://localhost:${info.port}  |  database: ${deps.db.kind}  |  model utama: ${config.MODELS_INTERNAL[0]}`);
+  log.info(`QDAI jalan di http://localhost:${info.port}  |  database: ${deps.db.kind}  |  model utama: ${modelOrder(config)[0] ?? "belum ada"}`);
 });
 
 if (config.JOBS_ENABLED) {

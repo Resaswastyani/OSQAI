@@ -1,46 +1,8 @@
-import { BellRing, Mic, ShieldCheck } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { Logo } from "../components/Brand.tsx";
 import { Button, ErrorNote, Field } from "../components/ui.tsx";
 import { useAuth } from "../lib/auth.tsx";
-
-function Side() {
-  return (
-    <aside className="auth-side">
-      <svg className="pattern" viewBox="0 0 600 800" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-        <defs>
-          <pattern id="dots" width="28" height="28" patternUnits="userSpaceOnUse">
-            <circle cx="2" cy="2" r="1" fill="#3a3a40" />
-          </pattern>
-        </defs>
-        <rect width="600" height="800" fill="url(#dots)" />
-        <circle cx="520" cy="640" r="230" fill="none" stroke="#2a2a2f" strokeWidth="46" />
-        <path d="M680 820 600 740" stroke="#C9A24D" strokeOpacity="0.5" strokeWidth="52" strokeLinecap="round" />
-      </svg>
-      <Logo onDark sub="Operasional + Queen AI" />
-      <div>
-        <h2>
-          Satu kantor, satu sistem. <em>Queen AI</em> mengerjakan yang rutin, tim Anda memutuskan yang penting.
-        </h2>
-        <div className="points">
-          <div>
-            <Mic />
-            <span>Perintah dengan suara atau teks: cek stok, buat PO, kirim tagihan, rekap penjualan.</span>
-          </div>
-          <div>
-            <BellRing />
-            <span>Pelanggan WhatsApp dilayani 24 jam, laporan pagi dan pengingat tagihan berjalan sendiri.</span>
-          </div>
-          <div>
-            <ShieldCheck />
-            <span>Tindakan keluar dan pembayaran selalu menunggu konfirmasi atau PIN owner.</span>
-          </div>
-        </div>
-      </div>
-      <div style={{ position: "relative", fontSize: 12, color: "var(--ink-500)" }}>© {new Date().getFullYear()} QDAI</div>
-    </aside>
-  );
-}
+import { LoginOffice } from "../office/LoginOffice.tsx";
 
 export function LoginPage() {
   const { login, company } = useAuth();
@@ -64,7 +26,7 @@ export function LoginPage() {
 
   return (
     <div className="auth">
-      <Side />
+      <LoginOffice />
       <main className="auth-main">
         <form className="auth-card" onSubmit={submit}>
           <div className="auth-mobile-brand">
@@ -116,7 +78,7 @@ export function SetupPage() {
 
   return (
     <div className="auth">
-      <Side />
+      <LoginOffice />
       <main className="auth-main">
         <form className="auth-card" onSubmit={submit}>
           <div className="auth-mobile-brand">
